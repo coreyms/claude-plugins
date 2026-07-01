@@ -1,0 +1,17 @@
+{
+  "name": "shellshare",
+  "owner": {
+    "name": "coreyms"
+  },
+  "plugins": [
+    {
+      "name": "shellshare",
+      "source": "./",
+      "description": "Share a live, persistent terminal session between a human and Claude Code (via tmux). Bundles the shellshare CLI plus a skill that teaches Claude the send/read/key/attach workflow and the safety rules.",
+      "version": "1.0.0",
+      "author": {
+        "name": "coreyms"
+      }
+    }
+  ]
+}
