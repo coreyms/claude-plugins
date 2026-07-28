@@ -84,6 +84,27 @@ Restart Claude Code, then:
 limitguard status
 ```
 
+## The line
+
+```
+Limit-Guard · Fable 5 · High · pd: bonerutter · cwd: BoneRutterGPU · ctx: 11% · 5h: 17% · reset: ↻4h37m · 7d: 13%
+```
+
+- **session name** — gold; omitted when the session is unnamed
+- **effort** — light blue for Low deepening to bright blue at X-High, purple at
+  the top tier
+- **`pd:`** — the project root; **`cwd:`** — the shell's current directory,
+  shown only when it has wandered away from the root (it follows every `cd`
+  the session makes)
+- **percentages** (`ctx:` `5h:` `7d:`) — one shared scale: green under 25%,
+  yellow-green to 50%, gold to 70%, orange to 85%, red above
+- **`reset:`** — teal countdown to the 5-hour reset
+- `⏸ resumes HH:MM` appears while parked, `guard off` while disabled
+
+It re-renders whenever the conversation changes, at most every 300ms — near-
+continuously while Claude streams, not at all while the session sits idle.
+That is a local shell run each time, not an API call: the line costs no usage.
+
 ## Verify it actually rewakes
 
 `asyncRewake` behaviour is worth proving before you bet a night's work on it:
@@ -95,6 +116,10 @@ limitguard test 90     # fake a 99.4%-spent window resetting in 90s
 Then in a Claude Code session, end a turn (say "ok"). The status line should
 show `⏸ resumes HH:MM`, and about 90 seconds later the session should wake by
 itself and continue. `limitguard log` shows what it decided.
+
+While the test is pending, statusline capture is paused (renders arrive every
+~300ms during streaming and would overwrite the fake sample before the Stop
+hook could read it). Capture resumes on its own, or on `cancel` / `off`.
 
 ## Configuration — `~/.claude/limit-guard.json`
 
@@ -108,7 +133,10 @@ itself and continue. `limitguard log` shows what it decided.
 | `rearmCooldownSeconds` | `600` | don't re-park within this long of a wake |
 | `staleSeconds` | `900` | ignore samples older than this |
 | `notify` | `true` | macOS notification on park / wake |
+| `caffeinate` | `true` | hold off idle sleep while parked (see **Sleep**) |
 | `headlessResume` | `false` | see below |
+| `headlessFallbackDelaySeconds` | `3600` | headless wait when no sample exists |
+| `headlessPrompt` | *(continue the task)* | prompt the headless resume starts with |
 | `delegate` | `""` | shell command that owns the status line instead |
 
 ## What it deliberately does not do
