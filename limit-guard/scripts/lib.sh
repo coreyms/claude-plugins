@@ -28,10 +28,12 @@ lg_log() {
 lg_has_jq() { command -v jq >/dev/null 2>&1; }
 
 # lg_cfg <key> <default> — read a scalar from the config file.
+# Not `.[$k] // empty`: jq's // treats false like missing, which would make
+# every default-true boolean (enabled, notify, caffeinate) impossible to turn off.
 lg_cfg() {
   local key="$1" default="$2" val=""
   if [ -f "$LG_CONFIG" ] && lg_has_jq; then
-    val=$(jq -r --arg k "$key" '.[$k] // empty' "$LG_CONFIG" 2>/dev/null)
+    val=$(jq -r --arg k "$key" 'if has($k) and .[$k] != null then .[$k] else empty end' "$LG_CONFIG" 2>/dev/null)
   fi
   [ -n "$val" ] && [ "$val" != "null" ] && printf '%s' "$val" || printf '%s' "$default"
 }

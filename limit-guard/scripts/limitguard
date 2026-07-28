@@ -98,8 +98,10 @@ cmd_test() {
   printf 'the park decision has to happen on that first turn.\n'
 }
 
+# return, not exit: `off` runs this first, and an exit here would skip
+# disabling the guard whenever nothing happens to be parked.
 cmd_cancel() {
-  [ -f "$LG_ARMED" ] || { printf 'Nothing parked.\n'; exit 0; }
+  [ -f "$LG_ARMED" ] || { printf 'Nothing parked.\n'; return 0; }
   touch "$LG_CANCEL"
   printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
 }
@@ -208,18 +210,27 @@ cmd_install() {
 }
 
 cmd_uninstall() {
-  local delegate
+  local delegate filter
   delegate=$(lg_cfg delegate "")
   if [ -n "$delegate" ]; then
-    jq --arg cmd "$delegate" '.statusLine = {type:"command", command:$cmd}' "$SETTINGS" >"$SETTINGS.tmp"
+    filter='.statusLine = {type:"command", command:$cmd}'
   else
-    jq 'del(.statusLine)' "$SETTINGS" >"$SETTINGS.tmp"
+    filter='del(.statusLine)'
   fi
-  mv -f "$SETTINGS.tmp" "$SETTINGS"
+  # Only move the rewritten file into place if jq actually produced one — a
+  # missing or corrupt settings.json must not be replaced with an empty file.
+  if [ -f "$SETTINGS" ] \
+     && jq --arg cmd "$delegate" "$filter" "$SETTINGS" >"$SETTINGS.tmp" 2>/dev/null; then
+    mv -f "$SETTINGS.tmp" "$SETTINGS"
+    printf 'statusLine restored\n'
+  else
+    rm -f "$SETTINGS.tmp" 2>/dev/null
+    printf '%s missing or unreadable — left untouched\n' "$SETTINGS"
+  fi
   rm -f "$LG_ARMED" "$LG_SAMPLE" "$LG_SHIM" 2>/dev/null
   [ -f "$LG_BIN_DIR/limitguard" ] && grep -q 'limit-guard/run.sh' "$LG_BIN_DIR/limitguard" 2>/dev/null \
     && rm -f "$LG_BIN_DIR/limitguard"
-  printf 'statusLine restored, shims removed. Disable the hooks with: /plugin\n'
+  printf 'shims removed. Disable the hooks with: /plugin\n'
 }
 
 case "${1:-status}" in

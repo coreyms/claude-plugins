@@ -1,7 +1,7 @@
 {
   "name": "limit-guard",
   "description": "Pauses a session just before the 5-hour usage limit is hit, sleeps until the window resets, then wakes the same session and continues — full context intact, no wrapper process.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": {
     "name": "coreyms",
     "url": "https://github.com/coreyms"

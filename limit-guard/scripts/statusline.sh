@@ -30,7 +30,7 @@ if printf '%s' "$input" | jq -e '.rate_limits.five_hour.resets_at? // empty' >/d
     session_id: .session_id,
     five_hour: .rate_limits.five_hour,
     seven_day: (.rate_limits.seven_day // null)
-  }' >"$LG_SAMPLE.tmp" 2>/dev/null && mv -f "$LG_SAMPLE.tmp" "$LG_SAMPLE" 2>/dev/null
+  }' >"$LG_SAMPLE.$$.tmp" 2>/dev/null && mv -f "$LG_SAMPLE.$$.tmp" "$LG_SAMPLE" 2>/dev/null
 fi
 
 # --- render ------------------------------------------------------------------
