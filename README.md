@@ -22,13 +22,13 @@ there, mid-task, when it wakes.
 
 The hooks work as soon as the plugin is installed, but the guard is blind until
 its status line is wired up — that is the only place Claude Code exposes the
-usage numbers. Run this once:
+usage numbers. Run this once, in the same session:
 
-```sh
-"$(find ~/.claude/plugins/cache -path '*limit-guard*/scripts/limitguard' | head -1)" install
+```
+/limit-guard:install
 ```
 
-Then restart Claude Code and check with `limitguard status`.
+Restart Claude Code, then check it with `/limit-guard:status`.
 
 See [limit-guard/README.md](limit-guard/README.md) for how it works, the
 configuration keys, and the one case it deliberately cannot cover (a limit hit

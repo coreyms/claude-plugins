@@ -38,16 +38,41 @@ In Claude Code:
 ```
 /plugin marketplace add coreyms/claude-plugins
 /plugin install limit-guard@corey-plugins
+/limit-guard:install
 ```
 
-Then, in a terminal, wire up the status line — the guard is blind without it:
+That last step wires up the status line, which the guard cannot work without —
+it is the only place Claude Code hands out the usage numbers. Restart Claude
+Code afterwards, then check with `/limit-guard:status`.
 
-```sh
-"$(find ~/.claude/plugins/cache -path '*limit-guard*/scripts/limitguard' | head -1)" install
-```
+`install` also drops a `limitguard` command in `~/.local/bin` for use from a
+plain terminal, and preserves any status line you already had by re-invoking it
+through the `delegate` config key.
 
-(Developing locally instead? `/plugin marketplace add ~/dev/claude-plugins` and
-run `~/dev/claude-plugins/limit-guard/scripts/limitguard install`.)
+## Commands
+
+| slash command | what it does |
+|---|---|
+| `/limit-guard:status` | usage windows, whether a sleeper is parked, whether the guard would actually fire |
+| `/limit-guard:test [sec]` | fake a spent window so the next turn parks and rewakes |
+| `/limit-guard:cancel` | release a parked sleeper without waking the session |
+| `/limit-guard:off` / `:on` | toggle the guard |
+| `/limit-guard:install` | wire up the status line (run once) |
+
+The same verbs work from a terminal as `limitguard <verb>`, plus `log` and
+`uninstall`.
+
+## Surviving upgrades
+
+`settings.json` cannot point straight at the plugin: it lives in a
+version-stamped cache directory, so a hard path there breaks on the next
+upgrade — and it breaks *silently*, because a dead status line just means the
+sample stops refreshing and the guard quietly stops guarding.
+
+So `install` writes `~/.claude/limit-guard/run.sh`, a shim that resolves the
+newest installed copy at run time, and points `settings.json` at that. Nothing
+outside the plugin cache ever names a version. `run.sh --which` prints what it
+resolves to; `LG_DEV_ROOT=/path/to/scripts` overrides it for local work.
 
 `limitguard install` points `~/.claude/settings.json` at the statusline (backing
 up the file first) and seeds `~/.claude/limit-guard.json`. If you already had a
