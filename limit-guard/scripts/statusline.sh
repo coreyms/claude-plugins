@@ -24,7 +24,20 @@ fi
 # for Max/OAuth sessions entirely. Clobbering a good sample with nulls would
 # silently disarm the guard; letting the old sample go stale is the safe
 # failure, because the Stop hook refuses to act on a stale sample.
-if printf '%s' "$input" | jq -e '.rate_limits.five_hour.resets_at? // empty' >/dev/null 2>&1; then
+#
+# `limitguard test` plants a fake sample, and this capture runs every ~300ms
+# while Claude streams — it would clobber the fake before the Stop hook ever
+# reads it. While the test hold is unexpired, render but do not capture.
+capture=1
+if [ -f "$LG_TEST_HOLD" ]; then
+  hold_exp=$(cat "$LG_TEST_HOLD" 2>/dev/null || echo 0)
+  if [ "$(lg_now)" -lt "${hold_exp:-0}" ] 2>/dev/null; then
+    capture=0
+  else
+    rm -f "$LG_TEST_HOLD" 2>/dev/null
+  fi
+fi
+if [ "$capture" -eq 1 ] && printf '%s' "$input" | jq -e '.rate_limits.five_hour.resets_at? // empty' >/dev/null 2>&1; then
   printf '%s' "$input" | jq -c --argjson now "$(lg_now)" '{
     captured_at: $now,
     session_id: .session_id,

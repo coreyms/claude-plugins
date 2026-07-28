@@ -90,17 +90,22 @@ cmd_test() {
       five_hour:{used_percentage:99.4, resets_at:$reset},
       seven_day:{used_percentage:12.0, resets_at:($reset+86400)}}' >"$LG_SAMPLE"
   rm -f "$LG_LAST_WAKE" "$LG_ARMED" "$LG_CANCEL" 2>/dev/null
+  # The statusline captures every ~300ms while Claude streams and would clobber
+  # the fake sample before the Stop hook reads it. Hold captures off until the
+  # test has had time to park and wake.
+  printf '%s' "$(( $(lg_now) + secs + 120 ))" >"$LG_TEST_HOLD"
   printf 'Faked a 99.4%%-spent 5-hour window.\n\n'
   printf 'Now end a turn in a Claude Code session with the plugin loaded — say "ok".\n'
   printf 'The guard should park, and wake the session ~%ss later.\n' "$secs"
   printf 'Watch it with: limitguard status\n\n'
-  printf 'NOTE: the statusline overwrites this fake sample on the next render, so\n'
-  printf 'the park decision has to happen on that first turn.\n'
+  printf 'Statusline capture is paused for ~%ss so renders cannot overwrite the\n' "$(( secs + 120 ))"
+  printf 'fake sample; it resumes by itself (or on cancel/off).\n'
 }
 
 # return, not exit: `off` runs this first, and an exit here would skip
 # disabling the guard whenever nothing happens to be parked.
 cmd_cancel() {
+  rm -f "$LG_TEST_HOLD" 2>/dev/null    # a pending test is cancelled too
   [ -f "$LG_ARMED" ] || { printf 'Nothing parked.\n'; return 0; }
   touch "$LG_CANCEL"
   printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
@@ -227,7 +232,7 @@ cmd_uninstall() {
     rm -f "$SETTINGS.tmp" 2>/dev/null
     printf '%s missing or unreadable — left untouched\n' "$SETTINGS"
   fi
-  rm -f "$LG_ARMED" "$LG_SAMPLE" "$LG_SHIM" 2>/dev/null
+  rm -f "$LG_ARMED" "$LG_SAMPLE" "$LG_SHIM" "$LG_TEST_HOLD" 2>/dev/null
   [ -f "$LG_BIN_DIR/limitguard" ] && grep -q 'limit-guard/run.sh' "$LG_BIN_DIR/limitguard" 2>/dev/null \
     && rm -f "$LG_BIN_DIR/limitguard"
   printf 'shims removed. Disable the hooks with: /plugin\n'

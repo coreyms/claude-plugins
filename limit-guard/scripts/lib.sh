@@ -9,6 +9,7 @@ LG_CONFIG="${LG_CONFIG:-$HOME/.claude/limit-guard.json}"
 LG_SAMPLE="$LG_HOME/rate-limits.json"   # last good rate_limits sample
 LG_ARMED="$LG_HOME/armed.json"          # present while a sleeper is parked
 LG_CANCEL="$LG_HOME/cancel"             # touch to release a parked sleeper
+LG_TEST_HOLD="$LG_HOME/test-hold"       # while unexpired, statusline keeps the fake test sample
 LG_LAST_WAKE="$LG_HOME/last-wake"       # epoch of the last rewake, loop guard
 LG_FAILURE="$LG_HOME/last-failure.json" # last StopFailure(rate_limit)
 LG_LOG="$LG_HOME/limit-guard.log"
