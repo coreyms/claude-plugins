@@ -90,7 +90,8 @@ limitguard status
 Limit-Guard · Fable 5 · High · pd: bonerutter · cwd: BoneRutterGPU · ctx: 11% · 5h: 17% · reset: ↻4h37m · 7d: 13%
 ```
 
-- **session name** — gold; omitted when the session is unnamed
+- **`Limit-Guard`** — static gold badge, always first: a reminder of what is
+  rendering the line
 - **effort** — light blue for Low deepening to bright blue at X-High, purple at
   the top tier
 - **`pd:`** — the project root; **`cwd:`** — the shell's current directory,

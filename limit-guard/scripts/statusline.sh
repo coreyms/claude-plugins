@@ -54,9 +54,8 @@ if [ -n "$delegate" ]; then
   exit 0
 fi
 
-IFS=$'\t' read -r sname model effort pdir cdir ctx five_pct five_reset week_pct <<<"$(
+IFS=$'\t' read -r model effort pdir cdir ctx five_pct five_reset week_pct <<<"$(
   printf '%s' "$input" | jq -r '[
-    (.session_name // ""),
     (.model.display_name // ""),
     (.effort.level // ""),
     (.workspace.project_dir // "" | split("/") | last),
@@ -71,7 +70,6 @@ IFS=$'\t' read -r sname model effort pdir cdir ctx five_pct five_reset week_pct 
 # Tab is IFS whitespace, so read collapses genuinely empty fields and every
 # later value shifts left. jq marks empties with \x1f instead; blank them here.
 E=$'\x1f'
-[ "${sname:-}" = "$E" ]      && sname=""
 [ "${model:-}" = "$E" ]      && model=""
 [ "${effort:-}" = "$E" ]     && effort=""
 [ "${pdir:-}" = "$E" ]       && pdir=""
@@ -82,7 +80,7 @@ E=$'\x1f'
 [ "${week_pct:-}" = "$E" ]   && week_pct=""
 
 DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'
-GOLD=$'\033[38;5;178m'   # session name
+GOLD=$'\033[38;5;178m'   # the Limit-Guard badge
 LBL=$'\033[38;5;109m'    # field labels: pd: cwd: ctx: 5h: reset: 7d:
 TEAL=$'\033[38;5;116m'   # reset countdown — the one cool hue no other field uses
 sep="${DIM} · ${RST}"
@@ -103,7 +101,8 @@ pct() {
   }'
 }
 
-[ -n "${sname:-}" ] && app "${GOLD}${sname}${RST}"
+# Static badge, not the session name — a reminder of what renders this line.
+app "${GOLD}Limit-Guard${RST}"
 [ -n "${model:-}" ] && app "${model}"
 
 # Effort: light blue deepening to bright blue as it rises, purple at the top.
