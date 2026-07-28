@@ -71,6 +71,7 @@ E=$'\x1f'
 DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'
 GOLD=$'\033[38;5;178m'   # session name
 LBL=$'\033[38;5;109m'    # field labels: pd: cwd: ctx: 5h: reset: 7d:
+TEAL=$'\033[38;5;116m'   # reset countdown — the one cool hue no other field uses
 sep="${DIM} · ${RST}"
 
 out=""
@@ -119,7 +120,7 @@ fi
 [ -n "${five_pct:-}" ] && app "${LBL}5h:${RST} $(pct "$five_pct")"
 if [ -n "${five_reset:-}" ]; then
   remain=$(( five_reset - $(lg_now) ))
-  [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${DIM}↻$(lg_dur "$remain")${RST}"
+  [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${TEAL}↻$(lg_dur "$remain")${RST}"
 fi
 
 [ -n "${week_pct:-}" ] && app "${LBL}7d:${RST} $(pct "$week_pct")"
