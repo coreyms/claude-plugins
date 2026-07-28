@@ -71,10 +71,14 @@ lg_sample() {
   jq -r "$1 // empty" "$LG_SAMPLE" 2>/dev/null
 }
 
-# lg_notify <title> <message> — best-effort desktop notification on macOS.
+# lg_notify <title> <message> — best-effort desktop notification.
+# macOS: osascript. Linux: notify-send. Neither present: silently nothing.
 lg_notify() {
   [ "$(lg_cfg notify true)" = "true" ] || return 0
-  command -v osascript >/dev/null 2>&1 || return 0
   local title="${1//\"/}" msg="${2//\"/}"
-  osascript -e "display notification \"$msg\" with title \"$title\"" >/dev/null 2>&1 || true
+  if command -v osascript >/dev/null 2>&1; then
+    osascript -e "display notification \"$msg\" with title \"$title\"" >/dev/null 2>&1 || true
+  elif command -v notify-send >/dev/null 2>&1; then
+    notify-send "$title" "$msg" >/dev/null 2>&1 || true
+  fi
 }

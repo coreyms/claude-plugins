@@ -98,12 +98,23 @@ jq -n --argjson armed "$now" --argjson wake "$target" --argjson pid "$$" \
 trap 'rm -f "$LG_ARMED" 2>/dev/null' EXIT
 
 # A sleeping machine suspends this sleeper, so the wake never lands. Hold off
-# idle sleep for exactly as long as we are parked: -w releases the assertion
-# when this PID exits, whether that is a normal wake, a cancel, or session-end
-# killing us. Nothing is asserted when the guard is not parked.
-if [ "$(lg_cfg caffeinate true)" = "true" ] && command -v caffeinate >/dev/null 2>&1; then
-  caffeinate -i -w $$ >/dev/null 2>&1 &
-  lg_log "caffeinate -i held for pid $$"
+# idle sleep for exactly as long as we are parked, released when this PID
+# exits — whether that is a normal wake, a cancel, or session-end killing us.
+# Nothing is asserted when the guard is not parked.
+#
+# macOS: caffeinate -w watches the PID itself. Linux: systemd-inhibit holds
+# only while its child runs, so the child is `tail --pid=$$` (GNU tail),
+# which exits when the sleeper does.
+if [ "$(lg_cfg caffeinate true)" = "true" ]; then
+  if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i -w $$ >/dev/null 2>&1 &
+    lg_log "caffeinate -i held for pid $$"
+  elif command -v systemd-inhibit >/dev/null 2>&1; then
+    systemd-inhibit --what=idle:sleep --who=limit-guard \
+      --why="waiting out the Claude usage window" --mode=block \
+      tail --pid=$$ -f /dev/null >/dev/null 2>&1 &
+    lg_log "systemd-inhibit held for pid $$"
+  fi
 fi
 
 lg_log "armed: 5h at ${five_pct}%, sleeping $(lg_dur $(( target - now ))) until $(lg_fmt_time "$target") (session ${session_id:-?})"

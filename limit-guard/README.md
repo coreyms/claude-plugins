@@ -132,7 +132,7 @@ hook could read it). Capture resumes on its own, or on `cancel` / `off`.
 | `resumeGraceSeconds` | `90` | wait this long past `resets_at` before waking |
 | `rearmCooldownSeconds` | `600` | don't re-park within this long of a wake |
 | `staleSeconds` | `900` | ignore samples older than this |
-| `notify` | `true` | macOS notification on park / wake |
+| `notify` | `true` | desktop notification on park / wake (osascript / notify-send) |
 | `caffeinate` | `true` | hold off idle sleep while parked (see **Sleep**) |
 | `headlessResume` | `false` | see below |
 | `headlessFallbackDelaySeconds` | `3600` | headless wait when no sample exists |
@@ -170,16 +170,29 @@ A sleeping machine suspends the sleeper, so the wake never lands. The guard
 handles this itself: on parking it runs
 
 ```sh
-caffeinate -i -w $$ &
+caffeinate -i -w $$ &                                        # macOS
+systemd-inhibit --what=idle:sleep ... tail --pid=$$ ... &    # Linux
 ```
 
-where `$$` is the sleeper's own PID. `-w` releases the assertion when that
-process exits — normal wake, cancel, or `session-end.sh` killing it — so nothing
-is asserted while the guard is idle and there is no wrapper to remember. Set
-`"caffeinate": false` to opt out and manage it yourself with `caffeinate -i claude`.
+where `$$` is the sleeper's own PID. Both release when that process exits —
+normal wake, cancel, or `session-end.sh` killing it — so nothing is asserted
+while the guard is idle and there is no wrapper to remember. Set
+`"caffeinate": false` to opt out and manage it yourself (the key governs both
+platforms).
 
 This covers *idle* sleep only. **Closing the lid still sleeps the machine**,
-`caffeinate` or not. Leave the lid open for runs you want to finish overnight.
+inhibitors or not. Leave the lid open for runs you want to finish overnight.
+
+## Platforms
+
+| | park / rewake | sleep inhibitor | notifications |
+|---|---|---|---|
+| macOS | ✓ | `caffeinate` | `osascript` |
+| Linux | ✓ (plain bash + jq) | `systemd-inhibit` (systemd distros) | `notify-send` |
+| Windows | untested — hooks run under Git Bash, so probably | none | none |
+
+Everything platform-specific is behind a `command -v` check and degrades to a
+silent no-op, so a missing tool never breaks the core park/rewake path.
 
 ## Multiple sessions
 
