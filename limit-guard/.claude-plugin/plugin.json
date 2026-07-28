@@ -3,7 +3,9 @@
   "description": "Pauses a session just before the 5-hour usage limit is hit, sleeps until the window resets, then wakes the same session and continues — full context intact, no wrapper process.",
   "version": "0.1.0",
   "author": {
-    "name": "Corey"
+    "name": "coreyms",
+    "url": "https://github.com/coreyms"
   },
+  "homepage": "https://github.com/coreyms/claude-plugins",
   "keywords": ["rate-limit", "usage", "auto-resume", "overnight", "hooks"]
 }

@@ -33,12 +33,21 @@ mid-task with the full conversation intact.
 
 ## Install
 
-```sh
-cd ~/dev/claude-plugins
-claude   # then: /plugin marketplace add ~/dev/claude-plugins
-         #       /plugin install limit-guard@corey-plugins
-~/dev/claude-plugins/limit-guard/scripts/limitguard install
+In Claude Code:
+
 ```
+/plugin marketplace add coreyms/claude-plugins
+/plugin install limit-guard@corey-plugins
+```
+
+Then, in a terminal, wire up the status line — the guard is blind without it:
+
+```sh
+"$(find ~/.claude/plugins/cache -path '*limit-guard*/scripts/limitguard' | head -1)" install
+```
+
+(Developing locally instead? `/plugin marketplace add ~/dev/claude-plugins` and
+run `~/dev/claude-plugins/limit-guard/scripts/limitguard install`.)
 
 `limitguard install` points `~/.claude/settings.json` at the statusline (backing
 up the file first) and seeds `~/.claude/limit-guard.json`. If you already had a
