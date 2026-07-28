@@ -1,0 +1,122 @@
+# limit-guard
+
+Stops a Claude Code session just before it burns through the 5-hour usage
+window, sleeps until the window resets, then **wakes the same live session** and
+carries on. No wrapper process, no `--resume`, no lost context.
+
+Built for the case where you leave a long task running overnight and the limit
+lands at 2am while you're asleep.
+
+## How it works
+
+Three facts about Claude Code make this possible without an external supervisor:
+
+1. `rate_limits` — `five_hour` / `seven_day`, each with `used_percentage` and a
+   `resets_at` epoch — is passed to the **statusLine command** on every render.
+   It is the only place the harness exposes the numbers. No hook receives them.
+2. Command hooks support **`async` + `asyncRewake`**. Such a hook is detached
+   from the turn, and if it later exits with **code 2**, Claude is woken in the
+   same session with the hook's stderr delivered as a system reminder.
+3. Hooks are shell commands run by the harness, so they still work when the
+   model itself cannot.
+
+So:
+
+```
+statusline.sh   every render → captures rate_limits → ~/.claude/limit-guard/rate-limits.json
+stop-guard.sh   end of turn  → if 5h window ≥ 95%, detach and sleep past resets_at
+                             → exit 2 → session wakes and continues
+```
+
+The session never dies, so nothing is reloaded or re-summarised. It picks up
+mid-task with the full conversation intact.
+
+## Install
+
+```sh
+cd ~/dev/claude-plugins
+claude   # then: /plugin marketplace add ~/dev/claude-plugins
+         #       /plugin install limit-guard@corey-plugins
+~/dev/claude-plugins/limit-guard/scripts/limitguard install
+```
+
+`limitguard install` points `~/.claude/settings.json` at the statusline (backing
+up the file first) and seeds `~/.claude/limit-guard.json`. If you already had a
+statusline it is preserved and re-invoked via the `delegate` config key.
+
+Restart Claude Code, then:
+
+```sh
+limitguard status
+```
+
+## Verify it actually rewakes
+
+`asyncRewake` behaviour is worth proving before you bet a night's work on it:
+
+```sh
+limitguard test 90     # fake a 99.4%-spent window resetting in 90s
+```
+
+Then in a Claude Code session, end a turn (say "ok"). The status line should
+show `⏸ resumes HH:MM`, and about 90 seconds later the session should wake by
+itself and continue. `limitguard log` shows what it decided.
+
+## Configuration — `~/.claude/limit-guard.json`
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `true` | master switch |
+| `pauseAtPercent` | `95` | park when the 5-hour window reaches this |
+| `weeklyAbortPercent` | `97` | if the 7-day window is this spent, refuse to park |
+| `maxSleepSeconds` | `21600` | never sleep longer than this (6h) |
+| `resumeGraceSeconds` | `90` | wait this long past `resets_at` before waking |
+| `rearmCooldownSeconds` | `600` | don't re-park within this long of a wake |
+| `staleSeconds` | `900` | ignore samples older than this |
+| `notify` | `true` | macOS notification on park / wake |
+| `headlessResume` | `false` | see below |
+| `delegate` | `""` | shell command that owns the status line instead |
+
+## What it deliberately does not do
+
+- **No model switching.** Hooks have no way to set the model, and the model is
+  a deliberate per-project choice anyway.
+- **No parking for the weekly limit.** The 5-hour window resets in hours; the
+  7-day window can be days out. Above `weeklyAbortPercent` the guard refuses to
+  park and tells you instead — a session hung until Thursday is not a feature.
+- **No acting on a stale sample.** If `rate_limits` stops arriving (it is absent
+  before the first API response, and there are open reports of it dropping out
+  for Max/OAuth sessions) the guard goes inert rather than guessing.
+
+## The gap: limits hit mid-turn
+
+If the window empties in the middle of a turn there is no `Stop` event to hook —
+the turn dies. `StopFailure` (matcher `rate_limit`) does fire, but Claude Code
+documents it as fire-and-forget: *"Output and exit code are ignored."* It cannot
+block, cannot rewake, cannot revive the turn.
+
+So `stop-failure.sh` records the event, notifies you, and stops there. Setting
+`headlessResume: true` makes it additionally sleep past the reset and run
+`claude -p --resume <session_id>` — but that is a headless run, not your live
+terminal, and it starts billed work with nobody watching. Off by default.
+
+Keeping `pauseAtPercent` at 95 or below is what keeps you out of this path.
+
+## Gotchas
+
+- **Your Mac must stay awake.** A sleeping laptop suspends the sleeper. Run
+  sessions you intend to leave overnight under `caffeinate -i`.
+- **Quitting the session kills a parked sleeper** (by design — `session-end.sh`).
+- Requires `jq`.
+
+## Files
+
+```
+scripts/statusline.sh    the meter — captures rate_limits, renders the line
+scripts/stop-guard.sh    the guard — parks and rewakes
+scripts/stop-failure.sh  mid-turn limit hit — record, notify, optional headless
+scripts/session-end.sh   release a parked sleeper when the session quits
+scripts/limitguard       CLI: status / test / cancel / on / off / install / log
+```
+
+State lives in `~/.claude/limit-guard/`.

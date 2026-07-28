@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+
+  "pauseAtPercent": 95,
+  "weeklyAbortPercent": 97,
+
+  "maxSleepSeconds": 21600,
+  "resumeGraceSeconds": 90,
+  "rearmCooldownSeconds": 600,
+  "staleSeconds": 900,
+
+  "notify": true,
+
+  "headlessResume": false,
+  "headlessFallbackDelaySeconds": 3600,
+  "headlessPrompt": "The usage limit that interrupted the previous turn has reset. Continue the task that was in progress. No human is watching; do not ask for confirmation.",
+
+  "delegate": ""
+}

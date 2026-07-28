@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# limitguard — inspect and control the guard from a terminal.
+#
+#   limitguard status      what the meter sees, and whether a sleeper is parked
+#   limitguard test [sec]   fake a nearly-spent window so the next turn parks
+#   limitguard cancel       release a parked sleeper without waking Claude
+#   limitguard on|off       toggle the guard
+#   limitguard install      point settings.json at the statusline, seed config
+#   limitguard uninstall    undo `install`
+#   limitguard log          tail the activity log
+
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./lib.sh
+. "$HERE/lib.sh"
+
+SETTINGS="${LG_SETTINGS:-$HOME/.claude/settings.json}"
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+lg_has_jq || die "limitguard needs jq (brew install jq)"
+
+set_cfg() {
+  [ -f "$LG_CONFIG" ] || printf '{}' >"$LG_CONFIG"
+  jq --arg k "$1" --argjson v "$2" '.[$k] = $v' "$LG_CONFIG" >"$LG_CONFIG.tmp" \
+    && mv -f "$LG_CONFIG.tmp" "$LG_CONFIG"
+}
+
+cmd_status() {
+  printf 'config    %s%s\n' "$LG_CONFIG" "$([ -f "$LG_CONFIG" ] || printf ' (missing, using defaults)')"
+  printf 'enabled   %s\n' "$(lg_cfg enabled true)"
+  printf 'pause at  %s%% of the 5-hour window\n' "$(lg_cfg pauseAtPercent 95)"
+  printf 'abort if  7-day window >= %s%%\n' "$(lg_cfg weeklyAbortPercent 97)"
+  printf 'max sleep %s\n' "$(lg_dur "$(lg_cfg maxSleepSeconds 21600)")"
+
+  local sl
+  sl=$(jq -r '.statusLine.command // "none"' "$SETTINGS" 2>/dev/null || echo "none")
+  [ -n "$sl" ] || sl="none"
+  case "$sl" in
+    *limit-guard*) printf 'meter     installed\n' ;;
+    none)          printf 'meter     NOT INSTALLED — run `limitguard install`\n' ;;
+    *)             printf 'meter     NOT INSTALLED — settings.json statusLine is: %s\n' "$sl" ;;
+  esac
+
+  printf '\n'
+  if [ ! -f "$LG_SAMPLE" ]; then
+    printf 'sample    none yet (open a session and let it make one API call)\n'
+  else
+    local age five reset week
+    age=$(( $(lg_now) - $(lg_sample '.captured_at') ))
+    five=$(lg_sample '.five_hour.used_percentage')
+    reset=$(lg_sample '.five_hour.resets_at')
+    week=$(lg_sample '.seven_day.used_percentage')
+    printf 'sample    %ss old%s\n' "$age" \
+      "$([ "$age" -gt "$(lg_cfg staleSeconds 900)" ] && printf ' — STALE, guard will not act' || true)"
+    printf '  5-hour  %s%% used, resets %s (in %s)\n' \
+      "$(printf '%.1f' "${five:-0}")" "$(lg_fmt_time "${reset:-0}")" "$(lg_dur $(( ${reset:-0} - $(lg_now) )))"
+    [ -n "$week" ] && printf '  7-day   %s%% used\n' "$(printf '%.1f' "$week")"
+  fi
+
+  printf '\n'
+  if [ -f "$LG_ARMED" ]; then
+    local wake pid
+    wake=$(jq -r '.wake_at' "$LG_ARMED"); pid=$(jq -r '.pid' "$LG_ARMED")
+    printf 'PARKED    pid %s, wakes %s (in %s)\n' "$pid" "$(lg_fmt_time "$wake")" "$(lg_dur $(( wake - $(lg_now) )))"
+    kill -0 "$pid" 2>/dev/null || printf '          WARNING: sleeper process is gone\n'
+  else
+    printf 'parked    no\n'
+  fi
+
+  if [ -f "$LG_FAILURE" ]; then
+    printf '\nlast mid-turn limit hit: %s\n' "$(lg_fmt_time "$(jq -r '.at' "$LG_FAILURE")")"
+  fi
+}
+
+cmd_test() {
+  local secs="${1:-90}" grace reset
+  grace=$(lg_cfg resumeGraceSeconds 90)
+  reset=$(( $(lg_now) + secs - grace ))
+  [ "$reset" -lt "$(lg_now)" ] && reset=$(( $(lg_now) + 1 ))
+  jq -n --argjson now "$(lg_now)" --argjson reset "$reset" \
+    '{captured_at:$now, session_id:"limitguard-test",
+      five_hour:{used_percentage:99.4, resets_at:$reset},
+      seven_day:{used_percentage:12.0, resets_at:($reset+86400)}}' >"$LG_SAMPLE"
+  rm -f "$LG_LAST_WAKE" "$LG_ARMED" "$LG_CANCEL" 2>/dev/null
+  printf 'Faked a 99.4%%-spent 5-hour window.\n\n'
+  printf 'Now end a turn in a Claude Code session with the plugin loaded — say "ok".\n'
+  printf 'The guard should park, and wake the session ~%ss later.\n' "$secs"
+  printf 'Watch it with: limitguard status\n\n'
+  printf 'NOTE: the statusline overwrites this fake sample on the next render, so\n'
+  printf 'the park decision has to happen on that first turn.\n'
+}
+
+cmd_cancel() {
+  [ -f "$LG_ARMED" ] || { printf 'Nothing parked.\n'; exit 0; }
+  touch "$LG_CANCEL"
+  printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
+}
+
+cmd_install() {
+  [ -f "$LG_CONFIG" ] || { cp "$HERE/../config.example.json" "$LG_CONFIG"; printf 'wrote %s\n' "$LG_CONFIG"; }
+  [ -f "$SETTINGS" ] || printf '{}' >"$SETTINGS"
+
+  local existing
+  existing=$(jq -r '.statusLine.command // empty' "$SETTINGS" 2>/dev/null)
+  if [ -n "$existing" ] && [[ "$existing" != *limit-guard* ]]; then
+    set_cfg delegate "$(jq -n --arg c "$existing" '$c')"
+    printf 'kept your existing statusline; it now runs via the "delegate" config key\n'
+  fi
+
+  cp "$SETTINGS" "$SETTINGS.limitguard-backup.$(lg_now)"
+  jq --arg cmd "bash \"$HERE/statusline.sh\"" \
+     '.statusLine = {type:"command", command:$cmd}' "$SETTINGS" >"$SETTINGS.tmp" \
+     && mv -f "$SETTINGS.tmp" "$SETTINGS"
+  printf 'statusLine → %s\n' "$HERE/statusline.sh"
+  printf 'backup     → %s\n\n' "$SETTINGS.limitguard-backup.*"
+  printf 'Restart Claude Code, then run: limitguard status\n'
+}
+
+cmd_uninstall() {
+  local delegate
+  delegate=$(lg_cfg delegate "")
+  if [ -n "$delegate" ]; then
+    jq --arg cmd "$delegate" '.statusLine = {type:"command", command:$cmd}' "$SETTINGS" >"$SETTINGS.tmp"
+  else
+    jq 'del(.statusLine)' "$SETTINGS" >"$SETTINGS.tmp"
+  fi
+  mv -f "$SETTINGS.tmp" "$SETTINGS"
+  rm -f "$LG_ARMED" "$LG_SAMPLE" 2>/dev/null
+  printf 'statusLine restored. Disable the hooks with: /plugin\n'
+}
+
+case "${1:-status}" in
+  status)    cmd_status ;;
+  test)      cmd_test "${2:-90}" ;;
+  cancel)    cmd_cancel ;;
+  on)        set_cfg enabled true;  printf 'guard on\n' ;;
+  off)       cmd_cancel >/dev/null 2>&1; set_cfg enabled false; printf 'guard off\n' ;;
+  install)   cmd_install ;;
+  uninstall) cmd_uninstall ;;
+  log)       tail -n "${2:-40}" "$LG_LOG" 2>/dev/null || printf 'no log yet\n' ;;
+  *)         sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

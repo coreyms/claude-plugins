@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "corey-plugins",
+  "description": "Personal Claude Code plugins",
+  "owner": {
+    "name": "Corey",
+    "email": "corey@stoker.us"
+  },
+  "plugins": [
+    {
+      "name": "limit-guard",
+      "description": "Pauses a session just before the 5-hour usage limit is hit, sleeps until the window resets, then wakes the same session and continues — full context intact, no wrapper process.",
+      "author": {
+        "name": "Corey"
+      },
+      "category": "productivity",
+      "source": "./limit-guard"
+    }
+  ]
+}
