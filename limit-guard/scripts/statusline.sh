@@ -41,61 +41,94 @@ if [ -n "$delegate" ]; then
   exit 0
 fi
 
-IFS=$'\t' read -r dir model effort ctx five_pct five_reset week_pct <<<"$(
+IFS=$'\t' read -r sname model effort pdir cdir ctx five_pct five_reset week_pct <<<"$(
   printf '%s' "$input" | jq -r '[
-    (.workspace.current_dir // .cwd // "" | split("/") | last),
+    (.session_name // ""),
     (.model.display_name // ""),
     (.effort.level // ""),
+    (.workspace.project_dir // "" | split("/") | last),
+    (.workspace.current_dir // .cwd // "" | split("/") | last),
     (.context_window.used_percentage // ""),
     (.rate_limits.five_hour.used_percentage // ""),
     (.rate_limits.five_hour.resets_at // ""),
     (.rate_limits.seven_day.used_percentage // "")
-  ] | @tsv' 2>/dev/null
+  ] | map(if . == "" then "\u001f" else tostring end) | @tsv' 2>/dev/null
 )"
 
-DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'; RED=$'\033[31m'; CYA=$'\033[36m'
+# Tab is IFS whitespace, so read collapses genuinely empty fields and every
+# later value shifts left. jq marks empties with \x1f instead; blank them here.
+E=$'\x1f'
+[ "${sname:-}" = "$E" ]      && sname=""
+[ "${model:-}" = "$E" ]      && model=""
+[ "${effort:-}" = "$E" ]     && effort=""
+[ "${pdir:-}" = "$E" ]       && pdir=""
+[ "${cdir:-}" = "$E" ]       && cdir=""
+[ "${ctx:-}" = "$E" ]        && ctx=""
+[ "${five_pct:-}" = "$E" ]   && five_pct=""
+[ "${five_reset:-}" = "$E" ] && five_reset=""
+[ "${week_pct:-}" = "$E" ]   && week_pct=""
+
+DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'
+GOLD=$'\033[38;5;178m'   # session name
+LBL=$'\033[38;5;109m'    # field labels: pd: cwd: ctx: 5h: reset: 7d:
 sep="${DIM} · ${RST}"
+
 out=""
+app() { [ -n "$out" ] && out="${out}${sep}"; out="${out}$1"; }
 
-[ -n "${dir:-}" ] && out="${CYA}${dir}${RST}"
+# pct <n> — render "17%" on a green→red 256-colour scale by how spent it is.
+pct() {
+  awk -v p="$1" 'BEGIN{
+    p += 0
+    c = 196                    # red
+    if      (p < 25) c = 114   # green
+    else if (p < 50) c = 149   # yellow-green
+    else if (p < 70) c = 178   # gold
+    else if (p < 85) c = 208   # orange
+    printf "\033[38;5;%dm%.0f%%\033[0m", c, p
+  }'
+}
 
-if [ -n "${model:-}" ]; then
-  m="$model"
-  [ -n "${effort:-}" ] && m="$m ${effort}"
-  out="${out}${sep}${DIM}${m}${RST}"
+[ -n "${sname:-}" ] && app "${GOLD}${sname}${RST}"
+[ -n "${model:-}" ] && app "${model}"
+
+# Effort: light blue deepening to bright blue as it rises, purple at the top.
+if [ -n "${effort:-}" ]; then
+  case "$effort" in
+    low)           ec=153 ;;
+    medium)        ec=117 ;;
+    high)          ec=75  ;;
+    xhigh)         ec=33  ;;
+    max|ultracode) ec=135 ;;
+    *)             ec=250 ;;
+  esac
+  case "$effort" in
+    xhigh) elabel="X-High" ;;
+    *)     elabel="$(printf '%s' "$effort" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')" ;;
+  esac
+  app "$(printf '\033[38;5;%dm%s' "$ec" "$elabel")${RST}"
 fi
 
-if [ -n "${ctx:-}" ]; then
-  out="${out}${sep}${DIM}ctx $(printf '%.0f' "$ctx")%${RST}"
+[ -n "${pdir:-}" ] && app "${LBL}pd:${RST} ${pdir}"
+# The shell's cwd follows every cd the session makes; only worth a chunk when
+# it has wandered away from the project root.
+[ -n "${cdir:-}" ] && [ "$cdir" != "${pdir:-}" ] && app "${LBL}cwd:${RST} ${cdir}"
+
+[ -n "${ctx:-}" ] && app "${LBL}ctx:${RST} $(pct "$ctx")"
+
+[ -n "${five_pct:-}" ] && app "${LBL}5h:${RST} $(pct "$five_pct")"
+if [ -n "${five_reset:-}" ]; then
+  remain=$(( five_reset - $(lg_now) ))
+  [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${DIM}↻$(lg_dur "$remain")${RST}"
 fi
 
-# 5-hour window: the one that actually stops an overnight run.
-if [ -n "${five_pct:-}" ]; then
-  pause_at=$(lg_cfg pauseAtPercent 95)
-  colour="$DIM"
-  lg_gte "$five_pct" "$(awk -v p="$pause_at" 'BEGIN{print p-20}')" && colour="$YEL"
-  lg_gte "$five_pct" "$pause_at" && colour="$RED"
-  chunk="5h $(printf '%.0f' "$five_pct")%"
-  if [ -n "${five_reset:-}" ]; then
-    remain=$(( five_reset - $(lg_now) ))
-    [ "$remain" -gt 0 ] && chunk="$chunk ↻$(lg_dur "$remain")"
-  fi
-  out="${out}${sep}${colour}${chunk}${RST}"
-fi
-
-# 7-day window: if this one is spent, waiting out a 5-hour reset buys nothing.
-if [ -n "${week_pct:-}" ]; then
-  colour="$DIM"
-  lg_gte "$week_pct" 85 && colour="$YEL"
-  lg_gte "$week_pct" "$(lg_cfg weeklyAbortPercent 97)" && colour="$RED"
-  out="${out}${sep}${colour}7d $(printf '%.0f' "$week_pct")%${RST}"
-fi
+[ -n "${week_pct:-}" ] && app "${LBL}7d:${RST} $(pct "$week_pct")"
 
 if [ -f "$LG_ARMED" ]; then
   wake=$(jq -r '.wake_at // empty' "$LG_ARMED" 2>/dev/null)
-  [ -n "$wake" ] && out="${out}${sep}${YEL}⏸ resumes $(lg_fmt_time "$wake")${RST}"
+  [ -n "$wake" ] && app "${YEL}⏸ resumes $(lg_fmt_time "$wake")${RST}"
 fi
 
-lg_enabled || out="${out}${sep}${DIM}guard off${RST}"
+lg_enabled || app "${DIM}guard off${RST}"
 
 printf '%s' "$out"
