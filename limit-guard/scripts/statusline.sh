@@ -59,10 +59,6 @@ out=""
 
 [ -n "${dir:-}" ] && out="${CYA}${dir}${RST}"
 
-branch=$(git -C "$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // "."')" \
-  --no-optional-locks rev-parse --abbrev-ref HEAD 2>/dev/null)
-[ -n "$branch" ] && [ "$branch" != "HEAD" ] && out="${out}${DIM} ⑂${branch}${RST}"
-
 if [ -n "${model:-}" ]; then
   m="$model"
   [ -n "${effort:-}" ] && m="$m ${effort}"
