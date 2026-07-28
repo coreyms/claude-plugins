@@ -97,6 +97,15 @@ jq -n --argjson armed "$now" --argjson wake "$target" --argjson pid "$$" \
 
 trap 'rm -f "$LG_ARMED" 2>/dev/null' EXIT
 
+# A sleeping machine suspends this sleeper, so the wake never lands. Hold off
+# idle sleep for exactly as long as we are parked: -w releases the assertion
+# when this PID exits, whether that is a normal wake, a cancel, or session-end
+# killing us. Nothing is asserted when the guard is not parked.
+if [ "$(lg_cfg caffeinate true)" = "true" ] && command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -w $$ >/dev/null 2>&1 &
+  lg_log "caffeinate -i held for pid $$"
+fi
+
 lg_log "armed: 5h at ${five_pct}%, sleeping $(lg_dur $(( target - now ))) until $(lg_fmt_time "$target") (session ${session_id:-?})"
 lg_notify "limit-guard" "Paused at ${five_pct}% of the 5-hour window. Resuming around $(lg_fmt_time "$target")."
 

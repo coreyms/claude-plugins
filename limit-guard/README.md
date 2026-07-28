@@ -102,10 +102,25 @@ terminal, and it starts billed work with nobody watching. Off by default.
 
 Keeping `pauseAtPercent` at 95 or below is what keeps you out of this path.
 
+## Sleep
+
+A sleeping machine suspends the sleeper, so the wake never lands. The guard
+handles this itself: on parking it runs
+
+```sh
+caffeinate -i -w $$ &
+```
+
+where `$$` is the sleeper's own PID. `-w` releases the assertion when that
+process exits — normal wake, cancel, or `session-end.sh` killing it — so nothing
+is asserted while the guard is idle and there is no wrapper to remember. Set
+`"caffeinate": false` to opt out and manage it yourself with `caffeinate -i claude`.
+
+This covers *idle* sleep only. **Closing the lid still sleeps the machine**,
+`caffeinate` or not. Leave the lid open for runs you want to finish overnight.
+
 ## Gotchas
 
-- **Your Mac must stay awake.** A sleeping laptop suspends the sleeper. Run
-  sessions you intend to leave overnight under `caffeinate -i`.
 - **Quitting the session kills a parked sleeper** (by design — `session-end.sh`).
 - Requires `jq`.
 

@@ -10,6 +10,7 @@
   "staleSeconds": 900,
 
   "notify": true,
+  "caffeinate": true,
 
   "headlessResume": false,
   "headlessFallbackDelaySeconds": 3600,
