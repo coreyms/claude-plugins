@@ -153,9 +153,25 @@ is asserted while the guard is idle and there is no wrapper to remember. Set
 This covers *idle* sleep only. **Closing the lid still sleeps the machine**,
 `caffeinate` or not. Leave the lid open for runs you want to finish overnight.
 
+## Multiple sessions
+
+A sleeper wakes **only the session that parked it** — it is a child of that
+session, and `exit 2` is delivered there. Nothing can rescue a session that was
+already running before the plugin was installed, because both halves (the status
+line and the Stop hook) are loaded at session start.
+
+State is shared across sessions, which has two consequences:
+
+- **One sleeper at a time, machine-wide.** If a session is parked, another
+  session ending its turn will not park a second one.
+- **Only the owning session releases it.** Quitting an unrelated window leaves a
+  parked sleeper alone; `session-end.sh` matches on session id before killing
+  anything.
+
 ## Gotchas
 
-- **Quitting the session kills a parked sleeper** (by design — `session-end.sh`).
+- **Quitting the session that parked kills its sleeper** (by design —
+  `session-end.sh`, so it can't wake a session that no longer exists).
 - Requires `jq`.
 
 ## Files
