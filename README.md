@@ -21,15 +21,17 @@ there, mid-task, when it wakes.
 /plugin install limit-guard@toolshed
 ```
 
-The hooks work as soon as the plugin is installed, but the guard is blind until
-its status line is wired up - that is the only place Claude Code exposes the
-usage numbers. Run this once, in the same session:
+The guard is blind until its status line is wired up - that is the only place
+Claude Code exposes the usage numbers. Run this once:
 
 ```
 /limit-guard:install
 ```
 
-Restart Claude Code, then check it with `/limit-guard:status`.
+Then **restart Claude Code**, and check it with `/limit-guard:status`. The
+restart is required twice over: `statusLine` is read from `settings.json` at
+startup, and a plugin's hooks are registered at session start, so one installed
+mid-session has neither live yet.
 
 See [limit-guard/README.md](limit-guard/README.md) for how it works, the
 configuration keys, and the one case it deliberately cannot cover (a limit hit

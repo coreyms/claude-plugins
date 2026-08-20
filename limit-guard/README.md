@@ -41,9 +41,35 @@ In Claude Code:
 /limit-guard:install
 ```
 
-That last step wires up the status line, which the guard cannot work without —
-it is the only place Claude Code hands out the usage numbers. Restart Claude
-Code afterwards, then check with `/limit-guard:status`.
+That last step wires up the status line, which the guard cannot work without: it
+is the only place Claude Code hands out the usage numbers.
+
+### Then restart Claude Code
+
+Not optional, and both halves of the plugin need it:
+
+- **The status line** is set by writing `statusLine` into `settings.json`, and
+  that key is read at startup. Until you restart, the line you are looking at is
+  the one the session started with.
+- **The hooks** are registered from `hooks.json` at session start, so a plugin
+  installed mid-session has none of them live yet — including the `Stop` hook
+  that does the actual parking.
+
+So between installing and restarting, the guard is inert. It is not broken and
+there is nothing to fix; it simply has no line to read and no hook to fire.
+
+After the restart, two checks. `/limit-guard:status` should report a sample only
+a few seconds old, with both windows filled in:
+
+```
+sample    3s old
+  5-hour  59.0% used, resets 14:20 (in 3h16m)
+  7-day   34.0% used
+```
+
+And the line itself should have grown `5h:`, `reset:` and `7d:` chunks. If
+`status` shows windows but the line does not, that is a real bug worth reporting
+— it is what 0.4.2 fixed.
 
 `install` also drops a `limitguard` command in `~/.local/bin` for use from a
 plain terminal, and preserves any status line you already had by re-invoking it
