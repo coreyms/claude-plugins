@@ -79,6 +79,35 @@ E=$'\x1f'
 [ "${five_reset:-}" = "$E" ] && five_reset=""
 [ "${week_pct:-}" = "$E" ]   && week_pct=""
 
+# --- fall back to the last good sample ---------------------------------------
+# rate_limits is absent from some renders (see the capture note above), which
+# would blank the three usage chunks even though the sample on disk is fine -
+# the file says 59% while the line says nothing. Read it back instead.
+#
+# Staleness is handled by the data rather than a timeout: the sample is only
+# usable while the window it describes is still the current one. Once
+# five_hour.resets_at has passed, the percentage describes a window that no
+# longer exists, so the chunks drop out until a real render brings fresh
+# numbers. resets_at is absolute, so the countdown stays correct meanwhile.
+#
+# The cost is that used_percentage can lag a render or two, and it can only
+# ever under-report. Worth it: a number that flickers in and out is harder to
+# read than one that is a few seconds behind.
+if [ -z "${five_pct:-}" ] && [ -f "$LG_SAMPLE" ]; then
+  IFS=$'\t' read -r five_pct five_reset week_pct <<<"$(
+    jq -r --argjson now "$(lg_now)" '
+      if (.five_hour.resets_at // 0) > $now
+      then [ (.five_hour.used_percentage // ""),
+             (.five_hour.resets_at // ""),
+             (.seven_day.used_percentage // "") ]
+      else ["", "", ""] end
+      | map(if . == "" then "\u001f" else tostring end) | @tsv' "$LG_SAMPLE" 2>/dev/null
+  )"
+  [ "${five_pct:-}" = "$E" ]   && five_pct=""
+  [ "${five_reset:-}" = "$E" ] && five_reset=""
+  [ "${week_pct:-}" = "$E" ]   && week_pct=""
+fi
+
 DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'
 GOLD=$'\033[38;5;178m'   # the Limit-Guard badge
 LBL=$'\033[38;5;109m'    # field labels: pd: cwd: ctx: 5h: reset: 7d:

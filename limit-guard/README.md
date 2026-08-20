@@ -118,6 +118,15 @@ It re-renders whenever the conversation changes, at most every 300ms — near-
 continuously while Claude streams, not at all while the session sits idle.
 That is a local shell run each time, not an API call: the line costs no usage.
 
+`5h:`, `reset:` and `7d:` come from `rate_limits`, which Claude Code does not
+put in every render — it is missing before the first API response, and there
+are reports of it dropping out entirely for some sessions. When it is absent the
+line falls back to the last captured sample, so the numbers hold steady instead
+of flickering in and out. The sample is only trusted while the window it
+describes is still current: once its `resets_at` has passed those three chunks
+disappear until a real render brings fresh numbers. So a percentage can lag a
+render or two, and can only ever under-report.
+
 ## Verify it actually rewakes
 
 `asyncRewake` behaviour is worth proving before you bet a night's work on it:
