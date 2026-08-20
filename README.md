@@ -18,7 +18,7 @@ No wrapper process, no `--resume`, no lost context. The conversation is still
 there, mid-task, when it wakes.
 
 ```
-/plugin install limit-guard@corey-plugins
+/plugin install limit-guard@toolshed
 ```
 
 The hooks work as soon as the plugin is installed, but the guard is blind until
@@ -41,7 +41,7 @@ Reads each response aloud through the macOS built-in `say`. Fully local: no API
 key, no network call, no per-word cost.
 
 ```
-/plugin install auto-speak@corey-plugins
+/plugin install auto-speak@toolshed
 ```
 
 The interesting part is what it does *not* say. It goes quiet on its own
@@ -64,7 +64,7 @@ menu-driven TUI, something long-running - while you watch every keystroke and
 can take over any prompt yourself.
 
 ```
-/plugin install shellshare@corey-plugins
+/plugin install shellshare@toolshed
 ```
 
 Requires `tmux`. The bundled skill teaches Claude the send/read/key/attach

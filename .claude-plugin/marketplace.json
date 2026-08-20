@@ -1,6 +1,6 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "corey-plugins",
+  "name": "toolshed",
   "description": "Personal Claude Code plugins",
   "owner": {
     "name": "coreyms",

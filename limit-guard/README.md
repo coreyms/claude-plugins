@@ -37,7 +37,7 @@ In Claude Code:
 
 ```
 /plugin marketplace add coreyms/claude-plugins
-/plugin install limit-guard@corey-plugins
+/plugin install limit-guard@toolshed
 /limit-guard:install
 ```
 
