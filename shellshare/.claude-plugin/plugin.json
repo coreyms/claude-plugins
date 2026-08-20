@@ -1,0 +1,12 @@
+{
+  "name": "shellshare",
+  "description": "Share a live, persistent terminal session between a human and Claude Code (via tmux). Lets Claude drive interactive programs — SSH logins, REPLs, sudo/password prompts, long-running processes — while the human watches and can take over any prompt.",
+  "version": "1.0.0",
+  "author": {
+    "name": "coreyms"
+  },
+  "homepage": "https://github.com/coreyms/shellshare",
+  "repository": "https://github.com/coreyms/shellshare",
+  "license": "MIT",
+  "keywords": ["tmux", "terminal", "ssh", "pair", "interactive", "collaboration"]
+}
