@@ -265,5 +265,5 @@ case "${1:-status}" in
   bootstrap) cmd_bootstrap ;;
   uninstall) cmd_uninstall ;;
   log)       tail -n "${2:-40}" "$LG_LOG" 2>/dev/null || printf 'no log yet\n' ;;
-  *)         sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
