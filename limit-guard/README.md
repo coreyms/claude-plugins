@@ -49,6 +49,18 @@ Code afterwards, then check with `/limit-guard:status`.
 plain terminal, and preserves any status line you already had by re-invoking it
 through the `delegate` config key.
 
+### How the commands find the plugin
+
+Worth knowing if you are writing a plugin of your own, because it is not
+obvious. `${CLAUDE_PLUGIN_ROOT}` is expanded for **hooks**, but not for a slash
+command's `` !`...` `` pre-execution, so a command cannot use it to reach its own
+plugin's scripts. Everything here goes through a fixed path instead,
+`~/.claude/limit-guard/run.sh`, which resolves the newest installed copy and so
+survives plugin upgrades. A `SessionStart` hook writes that shim, since a hook is
+the one place with the variable needed to find it. `/limit-guard:install`
+additionally scans the plugin cache directly, so it works on a fresh install
+before any hook has had a chance to run.
+
 ## Commands
 
 | slash command | what it does |

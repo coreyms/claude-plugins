@@ -10,7 +10,7 @@
             "asyncRewake": true,
             "timeout": 43200,
             "rewakeMessage": "limit-guard resumed this session after waiting out the 5-hour usage window.",
-            "rewakeSummary": "limit-guard: usage window reset — resuming"
+            "rewakeSummary": "limit-guard: usage window reset \u2014 resuming"
           }
         ]
       }
@@ -33,6 +33,17 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-end.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"",
             "timeout": 10
           }
         ]

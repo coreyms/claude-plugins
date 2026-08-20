@@ -8,6 +8,7 @@
 #   limitguard install      point settings.json at the statusline, seed config
 #   limitguard uninstall    undo `install`
 #   limitguard log          tail the activity log
+#   limitguard bootstrap    write the shim + CLI only (run from the session hook)
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -182,6 +183,22 @@ BIN
   chmod +x "$LG_BIN_DIR/limitguard" 2>/dev/null || true
 }
 
+cmd_bootstrap() {
+  # Everything the slash commands need in order to find this script, and nothing
+  # that touches the user's settings. Safe to run on every session start.
+  #
+  # This exists because ${CLAUDE_PLUGIN_ROOT} is expanded for hooks but NOT for
+  # a command's `!` pre-execution, so a freshly installed plugin could not reach
+  # its own scripts: five commands fall back to the shim, and only `install`
+  # could create the shim. A hook can, because a hook has the variable.
+  local had_shim=""
+  [ -f "$LG_SHIM" ] && had_shim=1
+  write_shim
+  write_bin >/dev/null 2>&1 || true
+  [ -n "$had_shim" ] && return 0
+  printf 'limit-guard: ready. Run /limit-guard:install once to wire up the status line.\n'
+}
+
 cmd_install() {
   [ -f "$LG_CONFIG" ] || { cp "$HERE/../config.example.json" "$LG_CONFIG"; printf 'wrote %s\n' "$LG_CONFIG"; }
   [ -f "$SETTINGS" ] || printf '{}' >"$SETTINGS"
@@ -245,7 +262,8 @@ case "${1:-status}" in
   on)        set_cfg enabled true;  printf 'guard on\n' ;;
   off)       cmd_cancel >/dev/null 2>&1; set_cfg enabled false; printf 'guard off\n' ;;
   install)   cmd_install ;;
+  bootstrap) cmd_bootstrap ;;
   uninstall) cmd_uninstall ;;
   log)       tail -n "${2:-40}" "$LG_LOG" 2>/dev/null || printf 'no log yet\n' ;;
-  *)         sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)         sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
