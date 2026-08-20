@@ -124,6 +124,15 @@ limitguard status
 
 ## The line
 
+<img src="docs/statusline.png" width="900"
+     alt="The limit-guard status line: gold Limit-Guard badge, model, effort level,
+          project directory, context percentage, five-hour usage, reset countdown,
+          and seven-day usage">
+
+<sub>The <code>pd:</code> chunk is blurred out here; it normally shows the project directory name.</sub>
+
+Every chunk, including the two optional ones:
+
 ```
 Limit-Guard · Fable 5 · High · pd: bonerutter · cwd: BoneRutterGPU · ctx: 11% · 5h: 17% · reset: ↻4h37m · 7d: 13%
 ```
