@@ -1,9 +1,10 @@
 {
   "name": "auto-speak",
   "version": "1.11.0",
-  "description": "Speaks Claude's responses aloud after each turn using macOS built-in `say` - fully local, no API keys, no cost.",
+  "description": "Speaks Claude's responses aloud after each turn using the macOS built-in `say` - fully local, no API keys, no cost. Stays quiet while your microphone is live, and several sessions take turns instead of talking over each other.",
   "author": {
-    "name": "Corey Stoker"
+    "name": "coreyms",
+    "url": "https://github.com/coreyms"
   },
   "license": "MIT",
   "keywords": [
@@ -15,5 +16,7 @@
     "voice",
     "meetings",
     "mute"
-  ]
+  ],
+  "homepage": "https://github.com/coreyms/claude-plugins",
+  "repository": "https://github.com/coreyms/claude-plugins"
 }

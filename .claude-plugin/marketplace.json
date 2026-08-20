@@ -9,12 +9,30 @@
   "plugins": [
     {
       "name": "limit-guard",
-      "description": "Pauses a session just before the 5-hour usage limit is hit, sleeps until the window resets, then wakes the same session and continues — full context intact, no wrapper process.",
+      "description": "Pauses a session just before the 5-hour usage limit is hit, sleeps until the window resets, then wakes the same session and continues - full context intact, no wrapper process.",
       "author": {
         "name": "coreyms"
       },
       "category": "productivity",
       "source": "./limit-guard"
+    },
+    {
+      "name": "auto-speak",
+      "description": "Speaks Claude's responses aloud after each turn using the macOS built-in `say` - fully local, no API keys, no cost. Stays quiet while your microphone is live, and several sessions take turns instead of talking over each other.",
+      "author": {
+        "name": "coreyms"
+      },
+      "category": "productivity",
+      "source": "./auto-speak"
+    },
+    {
+      "name": "shellshare",
+      "description": "Share a live, persistent terminal session between a human and Claude Code via tmux. Lets Claude drive interactive programs - SSH logins, REPLs, sudo and password prompts, long-running processes - while you watch and can take over any prompt.",
+      "author": {
+        "name": "coreyms"
+      },
+      "category": "productivity",
+      "source": "./shellshare"
     }
   ]
 }

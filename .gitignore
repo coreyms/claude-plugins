@@ -1,1 +1,12 @@
+# macOS
 .DS_Store
+
+# python
+__pycache__/
+*.py[cod]
+
+# editor / local cruft
+*.swp
+*~
+.idea/
+.vscode/
