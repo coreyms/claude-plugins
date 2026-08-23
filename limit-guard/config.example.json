@@ -11,6 +11,10 @@
 
   "notify": true,
   "caffeinate": true,
+  "keepAwakeAfterWake": true,
+  "keepAwakeWhileActive": false,
+  "keepAwakeMaxSeconds": 18000,
+  "keepAwakeIdleSeconds": 600,
 
   "headlessResume": false,
   "headlessFallbackDelaySeconds": 3600,

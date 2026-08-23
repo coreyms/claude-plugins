@@ -169,6 +169,9 @@ fi
 if [ -f "$LG_ARMED" ]; then
   wake=$(jq -r '.wake_at // empty' "$LG_ARMED" 2>/dev/null)
   [ -n "$wake" ] && app "${YEL}⏸ resumes $(lg_fmt_time "$wake")${RST}"
+elif [ -f "$LG_KEEPER" ]; then
+  # Only outside a park: while parked the ⏸ chunk already implies the hold.
+  app "${DIM}☕ awake${RST}"
 fi
 
 lg_enabled || app "${DIM}guard off${RST}"

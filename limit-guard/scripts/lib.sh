@@ -3,6 +3,7 @@
 # non-zero on its own, because a failing statusline or hook is worse than a
 # missing feature.
 
+LG_SCRIPTS="${LG_SCRIPTS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 LG_HOME="${LG_HOME:-$HOME/.claude/limit-guard}"
 LG_CONFIG="${LG_CONFIG:-$HOME/.claude/limit-guard.json}"
 
@@ -11,6 +12,8 @@ LG_ARMED="$LG_HOME/armed.json"          # present while a sleeper is parked
 LG_CANCEL="$LG_HOME/cancel"             # touch to release a parked sleeper
 LG_TEST_HOLD="$LG_HOME/test-hold"       # while unexpired, statusline keeps the fake test sample
 LG_LAST_WAKE="$LG_HOME/last-wake"       # epoch of the last rewake, loop guard
+LG_KEEPER="$LG_HOME/keep-awake.json"    # present while the post-wake inhibitor is held
+LG_AWAKE_CANCEL="$LG_HOME/cancel-awake" # touch to release the keeper
 LG_FAILURE="$LG_HOME/last-failure.json" # last StopFailure(rate_limit)
 LG_LOG="$LG_HOME/limit-guard.log"
 
@@ -69,6 +72,49 @@ lg_dur() {
 lg_sample() {
   [ -f "$LG_SAMPLE" ] && lg_has_jq || return 0
   jq -r "$1 // empty" "$LG_SAMPLE" 2>/dev/null
+}
+
+# lg_mtime <file> — modification time as an epoch, "" if unreadable.
+lg_mtime() {
+  [ -e "$1" ] || return 0
+  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || true
+}
+
+# lg_inhibit_sleep <pid> <why> — hold off idle sleep for as long as <pid> lives.
+#
+# Backgrounded and tied to a PID rather than a timeout, so there is nothing to
+# clean up and a crashed guard can never leave a machine pinned awake. macOS
+# has caffeinate built in; Linux gets systemd-inhibit, whose inhibition lasts
+# only while its child runs, so the child is `tail --pid` (GNU tail).
+#
+# Returns 1 when disabled by config or when the platform has no inhibitor at
+# all, so callers can skip work that would then be pointless.
+lg_inhibit_sleep() {
+  local pid="$1" why="${2:-limit-guard}"
+  [ "$(lg_cfg caffeinate true)" = "true" ] || return 1
+  if command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i -w "$pid" >/dev/null 2>&1 &
+    lg_log "caffeinate -i held for pid $pid ($why)"
+    return 0
+  fi
+  if command -v systemd-inhibit >/dev/null 2>&1; then
+    systemd-inhibit --what=idle:sleep --who=limit-guard --why="$why" --mode=block \
+      tail --pid="$pid" -f /dev/null >/dev/null 2>&1 &
+    lg_log "systemd-inhibit held for pid $pid ($why)"
+    return 0
+  fi
+  return 1
+}
+
+# lg_keep_awake <session-id> <transcript> <why> — start the detached keeper.
+# No-op when one is already running, when the feature is off, or when the
+# platform cannot inhibit sleep; never fails the caller.
+lg_keep_awake() {
+  [ "$(lg_cfg caffeinate true)" = "true" ] || return 0
+  [ -f "$LG_SCRIPTS/keep-awake.sh" ] || return 0
+  nohup bash "$LG_SCRIPTS/keep-awake.sh" "${1:-}" "${2:-}" "${3:-}" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+  return 0
 }
 
 # lg_notify <title> <message> — best-effort desktop notification.

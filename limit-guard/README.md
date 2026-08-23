@@ -26,6 +26,7 @@ So:
 statusline.sh   every render → captures rate_limits → ~/.claude/limit-guard/rate-limits.json
 stop-guard.sh   end of turn  → if 5h window ≥ 95%, detach and sleep past resets_at
                              → exit 2 → session wakes and continues
+keep-awake.sh   after a wake → holds idle sleep off while the resumed run works
 ```
 
 The session never dies, so nothing is reloaded or re-summarised. It picks up
@@ -190,7 +191,11 @@ hook could read it). Capture resumes on its own, or on `cancel` / `off`.
 | `rearmCooldownSeconds` | `600` | don't re-park within this long of a wake |
 | `staleSeconds` | `900` | ignore samples older than this |
 | `notify` | `true` | desktop notification on park / wake (osascript / notify-send) |
-| `caffeinate` | `true` | hold off idle sleep while parked (see **Sleep**) |
+| `caffeinate` | `true` | master switch for holding off idle sleep (see **Sleep**) |
+| `keepAwakeAfterWake` | `true` | keep holding it off after a rewake, while the resumed run works |
+| `keepAwakeWhileActive` | `false` | hold it off for every session, not just around a park |
+| `keepAwakeMaxSeconds` | `18000` | hard ceiling on any one hold (5h) |
+| `keepAwakeIdleSeconds` | `600` | release once the session has shown no activity for this long |
 | `headlessResume` | `false` | see below |
 | `headlessFallbackDelaySeconds` | `3600` | headless wait when no sample exists |
 | `headlessPrompt` | *(continue the task)* | prompt the headless resume starts with |
@@ -223,8 +228,12 @@ Keeping `pauseAtPercent` at 95 or below is what keeps you out of this path.
 
 ## Sleep
 
-A sleeping machine suspends the sleeper, so the wake never lands. The guard
-handles this itself: on parking it runs
+An overnight run has two ways to die on a sleeping machine, and they need
+separate answers. macOS ships the tool for both — `caffeinate`, built in since
+forever. Nothing extra to install; Amphetamine and friends are not needed.
+
+**While parked.** A sleeping machine suspends the sleeper, so the wake never
+lands. On parking, the guard runs
 
 ```sh
 caffeinate -i -w $$ &                                        # macOS
@@ -233,9 +242,32 @@ systemd-inhibit --what=idle:sleep ... tail --pid=$$ ... &    # Linux
 
 where `$$` is the sleeper's own PID. Both release when that process exits —
 normal wake, cancel, or `session-end.sh` killing it — so nothing is asserted
-while the guard is idle and there is no wrapper to remember. Set
-`"caffeinate": false` to opt out and manage it yourself (the key governs both
-platforms).
+while the guard is idle and there is no wrapper to remember.
+
+**While working.** That inhibitor dies with the sleeper, which exits at the
+instant it wakes Claude — precisely when hours of unattended work begin. Claude
+Code takes out its own short assertion per request, but those lapse in the gaps
+between requests and through long thinking, and the machine idle-sleeps a few
+minutes later:
+
+```
+23:21:30  guard wakes the session, releases its inhibitor
+23:25:28  Entering Sleep state due to 'Idle Sleep'
+          → API Error: Your computer went to sleep mid-response
+```
+
+So the rewake hands off to `keep-awake.sh`, a detached process that holds the
+same inhibitor across the resumed stretch. It is not a fixed timer: it watches
+the transcript's mtime and the statusline's sample as two independent
+heartbeats and lets go once both go quiet for `keepAwakeIdleSeconds`, so a run
+that finishes at 2am does not hold the laptop awake until morning.
+`keepAwakeMaxSeconds` is the hard ceiling either way, and the status line shows
+`☕ awake` while a hold is active.
+
+Set `"keepAwakeWhileActive": true` to hold sleep off for the whole session
+rather than only around a park — right for a machine dedicated to unattended
+runs, wrong for everyday use, hence off by default. `"caffeinate": false` turns
+all of it off on both platforms.
 
 This covers *idle* sleep only. **Closing the lid still sleeps the machine**,
 inhibitors or not. Leave the lid open for runs you want to finish overnight.

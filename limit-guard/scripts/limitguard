@@ -3,7 +3,7 @@
 #
 #   limitguard status      what the meter sees, and whether a sleeper is parked
 #   limitguard test [sec]   fake a nearly-spent window so the next turn parks
-#   limitguard cancel       release a parked sleeper without waking Claude
+#   limitguard cancel       release a parked sleeper (and the sleep keeper)
 #   limitguard on|off       toggle the guard
 #   limitguard install      point settings.json at the statusline, seed config
 #   limitguard uninstall    undo `install`
@@ -34,6 +34,16 @@ cmd_status() {
   printf 'pause at  %s%% of the 5-hour window\n' "$(lg_cfg pauseAtPercent 95)"
   printf 'abort if  7-day window >= %s%%\n' "$(lg_cfg weeklyAbortPercent 97)"
   printf 'max sleep %s\n' "$(lg_dur "$(lg_cfg maxSleepSeconds 21600)")"
+  if [ "$(lg_cfg caffeinate true)" = "true" ]; then
+    printf 'keep awake while parked'
+    [ "$(lg_cfg keepAwakeAfterWake true)" = "true" ] && printf ', and after a rewake'
+    [ "$(lg_cfg keepAwakeWhileActive false)" = "true" ] && printf ', and for every session'
+    printf ' (max %s)\n' "$(lg_dur "$(lg_cfg keepAwakeMaxSeconds 18000)")"
+    command -v caffeinate >/dev/null 2>&1 || command -v systemd-inhibit >/dev/null 2>&1 \
+      || printf '          NOTE: no caffeinate/systemd-inhibit here — sleep cannot be held off\n'
+  else
+    printf 'keep awake off (caffeinate: false)\n'
+  fi
 
   local sl
   sl=$(jq -r '.statusLine.command // "none"' "$SETTINGS" 2>/dev/null || echo "none")
@@ -76,6 +86,17 @@ cmd_status() {
     printf 'parked    no\n'
   fi
 
+  if [ -f "$LG_KEEPER" ]; then
+    local kpid kwhy kdl
+    kpid=$(jq -r '.pid' "$LG_KEEPER"); kwhy=$(jq -r '.reason // "?"' "$LG_KEEPER")
+    kdl=$(jq -r '.deadline' "$LG_KEEPER")
+    printf 'AWAKE     pid %s holding off sleep (%s), until %s at the latest\n' \
+      "$kpid" "$kwhy" "$(lg_fmt_time "$kdl")"
+    kill -0 "$kpid" 2>/dev/null || printf '          WARNING: keeper process is gone\n'
+  else
+    printf 'awake     not holding\n'
+  fi
+
   if [ -f "$LG_FAILURE" ]; then
     printf '\nlast mid-turn limit hit: %s\n' "$(lg_fmt_time "$(jq -r '.at' "$LG_FAILURE")")"
   fi
@@ -107,9 +128,18 @@ cmd_test() {
 # disabling the guard whenever nothing happens to be parked.
 cmd_cancel() {
   rm -f "$LG_TEST_HOLD" 2>/dev/null    # a pending test is cancelled too
-  [ -f "$LG_ARMED" ] || { printf 'Nothing parked.\n'; return 0; }
-  touch "$LG_CANCEL"
-  printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
+  local did=""
+  if [ -f "$LG_KEEPER" ]; then
+    touch "$LG_AWAKE_CANCEL"
+    printf 'Releasing the sleep keeper; the machine can idle-sleep again within 30s.\n'
+    did=1
+  fi
+  if [ -f "$LG_ARMED" ]; then
+    touch "$LG_CANCEL"
+    printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
+    did=1
+  fi
+  [ -n "$did" ] || printf 'Nothing parked.\n'
 }
 
 # The plugin lives in a version-stamped cache directory, so anything that names
@@ -249,7 +279,7 @@ cmd_uninstall() {
     rm -f "$SETTINGS.tmp" 2>/dev/null
     printf '%s missing or unreadable — left untouched\n' "$SETTINGS"
   fi
-  rm -f "$LG_ARMED" "$LG_SAMPLE" "$LG_SHIM" "$LG_TEST_HOLD" 2>/dev/null
+  rm -f "$LG_ARMED" "$LG_SAMPLE" "$LG_SHIM" "$LG_TEST_HOLD" "$LG_KEEPER" "$LG_AWAKE_CANCEL" 2>/dev/null
   [ -f "$LG_BIN_DIR/limitguard" ] && grep -q 'limit-guard/run.sh' "$LG_BIN_DIR/limitguard" 2>/dev/null \
     && rm -f "$LG_BIN_DIR/limitguard"
   printf 'shims removed. Disable the hooks with: /plugin\n'

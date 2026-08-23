@@ -21,6 +21,7 @@ set -uo pipefail
 
 input=$(cat 2>/dev/null || true)
 session_id=$(printf '%s' "$input" | { lg_has_jq && jq -r '.session_id // empty' 2>/dev/null || true; })
+transcript=$(printf '%s' "$input" | { lg_has_jq && jq -r '.transcript_path // empty' 2>/dev/null || true; })
 
 lg_enabled || exit 0
 lg_has_jq || exit 0
@@ -101,21 +102,7 @@ trap 'rm -f "$LG_ARMED" 2>/dev/null' EXIT
 # idle sleep for exactly as long as we are parked, released when this PID
 # exits — whether that is a normal wake, a cancel, or session-end killing us.
 # Nothing is asserted when the guard is not parked.
-#
-# macOS: caffeinate -w watches the PID itself. Linux: systemd-inhibit holds
-# only while its child runs, so the child is `tail --pid=$$` (GNU tail),
-# which exits when the sleeper does.
-if [ "$(lg_cfg caffeinate true)" = "true" ]; then
-  if command -v caffeinate >/dev/null 2>&1; then
-    caffeinate -i -w $$ >/dev/null 2>&1 &
-    lg_log "caffeinate -i held for pid $$"
-  elif command -v systemd-inhibit >/dev/null 2>&1; then
-    systemd-inhibit --what=idle:sleep --who=limit-guard \
-      --why="waiting out the Claude usage window" --mode=block \
-      tail --pid=$$ -f /dev/null >/dev/null 2>&1 &
-    lg_log "systemd-inhibit held for pid $$"
-  fi
-fi
+lg_inhibit_sleep $$ "waiting out the Claude usage window" || true
 
 lg_log "armed: 5h at ${five_pct}%, sleeping $(lg_dur $(( target - now ))) until $(lg_fmt_time "$target") (session ${session_id:-?})"
 lg_notify "limit-guard" "Paused at ${five_pct}% of the 5-hour window. Resuming around $(lg_fmt_time "$target")."
@@ -148,6 +135,15 @@ trap - EXIT
 
 lg_log "waking session ${session_id:-?}"
 lg_notify "limit-guard" "Usage window reset — resuming the session."
+
+# The inhibitor above dies with this process, and this process is about to
+# exit — right as hours of unattended work start. Hand the machine to a
+# detached keeper that holds sleep off for as long as the resumed session
+# shows signs of life. Without this, macOS idle-sleeps a few minutes after the
+# rewake and kills the very turn the guard just bought.
+if [ "$(lg_cfg keepAwakeAfterWake true)" = "true" ]; then
+  lg_keep_awake "${session_id:-}" "${transcript:-}" "resumed after a usage-window reset"
+fi
 
 # stderr becomes the system reminder Claude sees on wake.
 {
