@@ -26,8 +26,10 @@ voice, and on first launch Claude will offer to walk you through setup.
 ## Configuration
 
 Run `/auto-speak:setup` - Claude walks you through checking dependencies,
-auditioning voices, and picking a speech rate and mode, then writes your
-choices to `~/.claude/auto-speak.conf`:
+auditioning voices, picking a speech rate and mode, verifying the meeting guard
+against a stuck virtual microphone, and - if you run several sessions at once -
+setting up the queue and how each session announces itself. Your choices are
+written to `~/.claude/auto-speak.conf`:
 
 ```bash
 VOICE="Tom (Enhanced)"   # any voice from `say -v '?'`; empty = system default
