@@ -64,16 +64,26 @@ cmd_status() {
   if [ ! -f "$LG_SAMPLE" ]; then
     printf 'sample    none yet (open a session and let it make one API call)\n'
   else
-    local age five reset week
+    local age five reset week week_reset
     age=$(( $(lg_now) - $(lg_sample '.captured_at') ))
     five=$(lg_sample '.five_hour.used_percentage')
     reset=$(lg_sample '.five_hour.resets_at')
     week=$(lg_sample '.seven_day.used_percentage')
+    week_reset=$(lg_sample '.seven_day.resets_at')
     printf 'sample    %ss old%s\n' "$age" \
       "$([ "$age" -gt "$(lg_cfg staleSeconds 900)" ] && printf ' — STALE, guard will not act' || true)"
-    printf '  5-hour  %s%% used, resets %s (in %s)\n' \
-      "$(printf '%.1f' "${five:-0}")" "$(lg_fmt_time "${reset:-0}")" "$(lg_dur $(( ${reset:-0} - $(lg_now) )))"
-    [ -n "$week" ] && printf '  7-day   %s%% used\n' "$(printf '%.1f' "$week")"
+    if [ -n "$five" ] && [ -n "$reset" ]; then
+      printf '  5-hour  %s%% used, resets %s (in %s)\n' \
+        "$(printf '%.1f' "$five")" "$(lg_fmt_time "$reset")" "$(lg_dur $(( reset - $(lg_now) )))"
+    else
+      printf '  5-hour  not reported for this account — nothing to park on\n'
+    fi
+    if [ -n "$week" ]; then
+      printf '  7-day   %s%% used' "$(printf '%.1f' "$week")"
+      [ -n "$week_reset" ] && [ "$week_reset" -gt "$(lg_now)" ] \
+        && printf ', resets in %s' "$(lg_dur $(( week_reset - $(lg_now) )))"
+      printf '\n'
+    fi
   fi
 
   printf '\n'

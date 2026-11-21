@@ -57,11 +57,13 @@ lg_fmt_time() {
   date -r "$e" '+%H:%M' 2>/dev/null || date -d "@$e" '+%H:%M' 2>/dev/null || printf '%s' "$e"
 }
 
-# lg_dur <seconds> — "1h04m" / "7m" for human-facing output.
+# lg_dur <seconds> — "2d05h" / "1h04m" / "7m" for human-facing output.
 lg_dur() {
   local s="$1"
   [ "$s" -lt 0 ] 2>/dev/null && s=0
-  if [ "$s" -ge 3600 ]; then
+  if [ "$s" -ge 86400 ]; then
+    printf '%dd%02dh' $((s / 86400)) $(((s % 86400) / 3600))
+  elif [ "$s" -ge 3600 ]; then
     printf '%dh%02dm' $((s / 3600)) $(((s % 3600) / 60))
   else
     printf '%dm' $((s / 60))

@@ -37,13 +37,45 @@ if [ -f "$LG_TEST_HOLD" ]; then
     rm -f "$LG_TEST_HOLD" 2>/dev/null
   fi
 fi
-if [ "$capture" -eq 1 ] && printf '%s' "$input" | jq -e '.rate_limits.five_hour.resets_at? // empty' >/dev/null 2>&1; then
-  printf '%s' "$input" | jq -c --argjson now "$(lg_now)" '{
-    captured_at: $now,
-    session_id: .session_id,
-    five_hour: .rate_limits.five_hour,
-    seven_day: (.rate_limits.seven_day // null)
-  }' >"$LG_SAMPLE.$$.tmp" 2>/dev/null && mv -f "$LG_SAMPLE.$$.tmp" "$LG_SAMPLE" 2>/dev/null
+#
+# Which windows arrive depends on the plan. Team and Enterprise seats get
+# five_hour and seven_day; personal Max lost the 5-hour session limit and now
+# gets seven_day alone. So capture on either window, and store whichever came.
+#
+# A render that carries seven_day but not five_hour must not wipe a five_hour
+# reading the guard is relying on, so the previous one is carried forward -
+# but only while it is both recent and still describes the current window.
+# five_hour_at records when five_hour was last actually seen; the Stop hook
+# judges staleness on that, so a carried reading can never look fresh, and one
+# left behind by a different account ages out instead of lingering.
+if [ "$capture" -eq 1 ] && printf '%s' "$input" \
+     | jq -e '.rate_limits | (.five_hour.resets_at? // .seven_day.resets_at? // empty)' >/dev/null 2>&1; then
+  # A sample that will not parse must not block its own replacement, so the
+  # write is retried without it.
+  lg_capture() {
+    printf '%s' "$input" | jq -c --argjson now "$(lg_now)" \
+        --argjson carry "$(lg_cfg staleSeconds 900)" --slurpfile prev "$1" '
+      ($prev[0] // {}) as $o
+      | ($o.five_hour_at // $o.captured_at // 0) as $o_at
+      | .rate_limits as $rl
+      | (if $rl.five_hour.resets_at != null then {v: $rl.five_hour, at: $now}
+         elif ($o.five_hour.resets_at // 0) > $now and ($now - $o_at) <= $carry
+           then {v: $o.five_hour, at: $o_at}
+         else {v: null, at: null} end) as $five
+      | {
+          captured_at: $now,
+          session_id: .session_id,
+          five_hour: $five.v,
+          five_hour_at: $five.at,
+          seven_day: ($rl.seven_day // null)
+        }' >"$LG_SAMPLE.$$.tmp" 2>/dev/null && [ -s "$LG_SAMPLE.$$.tmp" ]
+  }
+  prev=/dev/null
+  [ -s "$LG_SAMPLE" ] && prev="$LG_SAMPLE"
+  if lg_capture "$prev" || lg_capture /dev/null; then
+    mv -f "$LG_SAMPLE.$$.tmp" "$LG_SAMPLE" 2>/dev/null
+  fi
+  rm -f "$LG_SAMPLE.$$.tmp" 2>/dev/null
 fi
 
 # --- render ------------------------------------------------------------------
@@ -54,7 +86,7 @@ if [ -n "$delegate" ]; then
   exit 0
 fi
 
-IFS=$'\t' read -r model effort pdir cdir ctx five_pct five_reset week_pct <<<"$(
+IFS=$'\t' read -r model effort pdir cdir ctx five_pct five_reset week_pct week_reset <<<"$(
   printf '%s' "$input" | jq -r '[
     (.model.display_name // ""),
     (.effort.level // ""),
@@ -63,7 +95,8 @@ IFS=$'\t' read -r model effort pdir cdir ctx five_pct five_reset week_pct <<<"$(
     (.context_window.used_percentage // ""),
     (.rate_limits.five_hour.used_percentage // ""),
     (.rate_limits.five_hour.resets_at // ""),
-    (.rate_limits.seven_day.used_percentage // "")
+    (.rate_limits.seven_day.used_percentage // ""),
+    (.rate_limits.seven_day.resets_at // "")
   ] | map(if . == "" then "\u001f" else tostring end) | @tsv' 2>/dev/null
 )"
 
@@ -78,34 +111,43 @@ E=$'\x1f'
 [ "${five_pct:-}" = "$E" ]   && five_pct=""
 [ "${five_reset:-}" = "$E" ] && five_reset=""
 [ "${week_pct:-}" = "$E" ]   && week_pct=""
+[ "${week_reset:-}" = "$E" ] && week_reset=""
 
 # --- fall back to the last good sample ---------------------------------------
 # rate_limits is absent from some renders (see the capture note above), which
 # would blank the three usage chunks even though the sample on disk is fine -
 # the file says 59% while the line says nothing. Read it back instead.
 #
-# Staleness is handled by the data rather than a timeout: the sample is only
-# usable while the window it describes is still the current one. Once
-# five_hour.resets_at has passed, the percentage describes a window that no
-# longer exists, so the chunks drop out until a real render brings fresh
-# numbers. resets_at is absolute, so the countdown stays correct meanwhile.
+# Staleness is handled by the data rather than a timeout: a window's reading
+# is only usable while that window is still the current one. Once its
+# resets_at has passed, the percentage describes a window that no longer
+# exists, so its chunks drop out until a real render brings fresh numbers.
+# resets_at is absolute, so the countdown stays correct meanwhile.
+#
+# Each window falls back on its own, since a plan may only have one of them.
 #
 # The cost is that used_percentage can lag a render or two, and it can only
 # ever under-report. Worth it: a number that flickers in and out is harder to
 # read than one that is a few seconds behind.
-if [ -z "${five_pct:-}" ] && [ -f "$LG_SAMPLE" ]; then
-  IFS=$'\t' read -r five_pct five_reset week_pct <<<"$(
+if { [ -z "${five_pct:-}" ] || [ -z "${week_pct:-}" ]; } && [ -f "$LG_SAMPLE" ]; then
+  IFS=$'\t' read -r s_five_pct s_five_reset s_week_pct s_week_reset <<<"$(
     jq -r --argjson now "$(lg_now)" '
-      if (.five_hour.resets_at // 0) > $now
-      then [ (.five_hour.used_percentage // ""),
-             (.five_hour.resets_at // ""),
-             (.seven_day.used_percentage // "") ]
-      else ["", "", ""] end
-      | map(if . == "" then "\u001f" else tostring end) | @tsv' "$LG_SAMPLE" 2>/dev/null
+      ((.five_hour.resets_at // 0) > $now) as $five_ok
+      | [ (if $five_ok then .five_hour.used_percentage else null end),
+          (if $five_ok then .five_hour.resets_at else null end),
+          # No resets_at on an old-format sample: trust it while five_hour holds.
+          (if (.seven_day.resets_at // 0) > $now
+              or (.seven_day.resets_at == null and $five_ok)
+           then .seven_day.used_percentage else null end),
+          (if (.seven_day.resets_at // 0) > $now then .seven_day.resets_at else null end) ]
+      | map(if . == null then "\u001f" else tostring end) | @tsv' "$LG_SAMPLE" 2>/dev/null
   )"
-  [ "${five_pct:-}" = "$E" ]   && five_pct=""
-  [ "${five_reset:-}" = "$E" ] && five_reset=""
-  [ "${week_pct:-}" = "$E" ]   && week_pct=""
+  [ "${s_five_pct:-}" = "$E" ]   && s_five_pct=""
+  [ "${s_five_reset:-}" = "$E" ] && s_five_reset=""
+  [ "${s_week_pct:-}" = "$E" ]   && s_week_pct=""
+  [ "${s_week_reset:-}" = "$E" ] && s_week_reset=""
+  if [ -z "${five_pct:-}" ]; then five_pct="${s_five_pct:-}"; five_reset="${s_five_reset:-}"; fi
+  if [ -z "${week_pct:-}" ]; then week_pct="${s_week_pct:-}"; week_reset="${s_week_reset:-}"; fi
 fi
 
 DIM=$'\033[2m'; RST=$'\033[0m'; YEL=$'\033[33m'
@@ -158,13 +200,21 @@ fi
 
 [ -n "${ctx:-}" ] && app "${LBL}ctx:${RST} $(pct "$ctx")"
 
-[ -n "${five_pct:-}" ] && app "${LBL}5h:${RST} $(pct "$five_pct")"
-if [ -n "${five_reset:-}" ]; then
-  remain=$(( five_reset - $(lg_now) ))
-  [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${TEAL}↻$(lg_dur "$remain")${RST}"
+# One countdown, for the window that runs out first: the 5-hour one where the
+# plan has it, the 7-day one where that is the only limit.
+if [ -n "${five_pct:-}" ]; then
+  app "${LBL}5h:${RST} $(pct "$five_pct")"
+  if [ -n "${five_reset:-}" ]; then
+    remain=$(( five_reset - $(lg_now) ))
+    [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${TEAL}↻$(lg_dur "$remain")${RST}"
+  fi
 fi
 
 [ -n "${week_pct:-}" ] && app "${LBL}7d:${RST} $(pct "$week_pct")"
+if [ -z "${five_pct:-}" ] && [ -n "${week_pct:-}" ] && [ -n "${week_reset:-}" ]; then
+  remain=$(( week_reset - $(lg_now) ))
+  [ "$remain" -gt 0 ] && app "${LBL}reset:${RST} ${TEAL}↻$(lg_dur "$remain")${RST}"
+fi
 
 if [ -f "$LG_ARMED" ]; then
   wake=$(jq -r '.wake_at // empty' "$LG_ARMED" 2>/dev/null)

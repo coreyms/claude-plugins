@@ -14,6 +14,7 @@ Three facts about Claude Code make this possible without an external supervisor:
 1. `rate_limits` — `five_hour` / `seven_day`, each with `used_percentage` and a
    `resets_at` epoch — is passed to the **statusLine command** on every render.
    It is the only place the harness exposes the numbers. No hook receives them.
+   Which windows arrive depends on the plan: see [Plans](#plans).
 2. Command hooks support **`async` + `asyncRewake`**. Such a hook is detached
    from the turn, and if it later exits with **code 2**, Claude is woken in the
    same session with the hook's stderr delivered as a system reminder.
@@ -67,6 +68,9 @@ sample    3s old
   5-hour  59.0% used, resets 14:20 (in 3h16m)
   7-day   34.0% used
 ```
+
+On a plan with no 5-hour limit (see [Plans](#plans)) the first line reads
+`5-hour  not reported for this account` instead, and that is correct.
 
 And the line itself should have grown `5h:`, `reset:` and `7d:` chunks. If
 `status` shows windows but the line does not, that is a real bug worth reporting
@@ -147,7 +151,8 @@ Limit-Guard · Fable 5 · High · pd: bonerutter · cwd: BoneRutterGPU · ctx: 1
   the session makes)
 - **percentages** (`ctx:` `5h:` `7d:`) — one shared scale: green under 25%,
   yellow-green to 50%, gold to 70%, orange to 85%, red above
-- **`reset:`** — teal countdown to the 5-hour reset
+- **`reset:`** — teal countdown to the 5-hour reset, or to the 7-day reset on
+  a plan that has no 5-hour window
 - `⏸ resumes HH:MM` appears while parked, `guard off` while disabled
 
 It re-renders whenever the conversation changes, at most every 300ms — near-
@@ -158,10 +163,29 @@ That is a local shell run each time, not an API call: the line costs no usage.
 put in every render — it is missing before the first API response, and there
 are reports of it dropping out entirely for some sessions. When it is absent the
 line falls back to the last captured sample, so the numbers hold steady instead
-of flickering in and out. The sample is only trusted while the window it
-describes is still current: once its `resets_at` has passed those three chunks
-disappear until a real render brings fresh numbers. So a percentage can lag a
-render or two, and can only ever under-report.
+of flickering in and out. Each window is only trusted while it is still the
+current one: once its `resets_at` has passed its chunks disappear until a real
+render brings fresh numbers. So a percentage can lag a render or two, and can
+only ever under-report.
+
+## Plans
+
+Claude Code sends whichever windows the account actually has, and the line and
+the guard follow the data rather than a plan setting — nothing to configure,
+and switching accounts on one machine just works.
+
+| Account | Sent | Line | Guard |
+|---|---|---|---|
+| Team / Enterprise seat | `five_hour` + `seven_day` | `5h: 17% · reset: ↻4h37m · 7d: 13%` | parks on the 5-hour window |
+| Personal Max (no 5-hour session limit) | `seven_day` only | `7d: 65% · reset: ↻2d06h` | inert — see below |
+
+With only a weekly limit there is no short window to wait out, so the guard has
+nothing to park on; the line still meters the week and counts down to its
+reset.
+
+Per-model weekly usage (the "Current week (Fable)" row in `/usage`) is **not**
+shown, because Claude Code does not put it in the status line payload — as of
+2.1.330 that carries `five_hour`, `seven_day` and nothing model-scoped.
 
 ## Verify it actually rewakes
 

@@ -63,7 +63,17 @@ fi
 five_pct=$(lg_sample '.five_hour.used_percentage')
 five_reset=$(lg_sample '.five_hour.resets_at')
 week_pct=$(lg_sample '.seven_day.used_percentage')
+# No 5-hour window on this plan (personal Max has only the weekly limit), so
+# there is nothing short enough to wait out.
 [ -n "$five_pct" ] && [ -n "$five_reset" ] || exit 0
+
+# The sample can be fresh while its five_hour reading was carried forward from
+# an earlier render. Judge that reading on when it was really seen.
+five_at=$(lg_sample '.five_hour_at')
+if [ -n "$five_at" ] && [ $(( $(lg_now) - five_at )) -gt "$stale_after" ]; then
+  lg_log "skip: 5-hour reading is $(( $(lg_now) - five_at ))s old (limit ${stale_after}s)"
+  exit 0
+fi
 
 pause_at=$(lg_cfg pauseAtPercent 95)
 lg_gte "$five_pct" "$pause_at" || exit 0
