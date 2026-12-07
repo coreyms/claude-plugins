@@ -126,6 +126,7 @@ open** and speaks: a missed mute beats silently losing speech forever.
 
 ```
 /auto-speak:stop      # shut up NOW: kill the sentence and clear the queue (one-shot)
+/auto-speak:skip      # end the turn being spoken, start the next queued one
 /auto-speak:mute      # silence every session until you unmute
 /auto-speak:unmute    # speech returns everywhere
 ```
@@ -158,6 +159,17 @@ when every Claude window is buried behind a meeting. In a Keyboard Maestro
 /bin/rm -f /tmp/auto-speak-queue/*.speak
 exit 0
 ```
+
+To skip only the turn being read and start the next queued one, use a second
+action with a different signal and no `rm`:
+
+```sh
+/usr/bin/killall -USR1 say 2>/dev/null
+exit 0
+```
+
+The drainer reads `SIGUSR1` as "skip" and any other signal as "stop and clear".
+`scripts/skip.sh` and `/auto-speak:skip` are the same thing.
 
 Absolute paths because automation shells start with almost no `PATH`, and
 `exit 0` because `killall` reports failure when nothing was playing and KM treats

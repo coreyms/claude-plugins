@@ -1,6 +1,6 @@
 {
   "name": "auto-speak",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Speaks Claude's responses aloud after each turn using the macOS built-in `say` - fully local, no API keys, no cost. Stays quiet while your microphone is live, and several sessions take turns instead of talking over each other.",
   "author": {
     "name": "coreyms",

@@ -26,6 +26,8 @@ Re-checked per item, at the moment of speaking rather than when the turn ended:
 - the meeting guard - a call that started while you were queued drops the item
 - `killall say` - kills the current utterance AND purges the rest, so one
   command stops a backlog instead of just advancing it
+- `killall -USR1 say` - the one exception: that signal means "skip", so only the
+  current utterance ends and the next queued turn starts
 - staleness - optional, off by default; a queued turn is spoken however late it
   arrives unless QUEUE_MAX_STALE says otherwise
 
@@ -35,8 +37,10 @@ straight away if a drainer is already speaking:
 """
 
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -49,12 +53,21 @@ SKIP = Path("/tmp/auto-speak-skip.txt")
 # A lock older than this is assumed abandoned even if some unrelated process
 # inherited the recorded pid. Longer than any plausible single utterance.
 LOCK_MAX_AGE = 600
+# The holder re-stamps its lock this often, so the age above measures time since
+# the holder was last seen working, not time since it started. Without this a
+# drainer that simply had a lot to say (long turns, several sessions feeding it)
+# crossed LOCK_MAX_AGE while still mid-sentence, had its lock stolen, and two
+# drainers talked at once.
+LOCK_HEARTBEAT = 30
 # After the spool empties, keep the lock this long and rescan: a hook that
 # enqueued while we were finishing would otherwise find the lock held, exit,
 # and leave its item sitting until the next turn.
 DRAIN_GRACE = 2.0
 POLL = 0.25
 LOG_MAX_LINES = 500
+# `killall -USR1 say` = skip this utterance, keep draining. Any other signal
+# still means stop. `say` has no handler for it, so it simply dies with it.
+SKIP_SIGNAL = signal.SIGUSR1
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -162,6 +175,22 @@ def acquire_lock() -> bool:
         staging.unlink(missing_ok=True)
 
 
+def _heartbeat() -> None:
+    while True:
+        time.sleep(LOCK_HEARTBEAT)
+        try:
+            if _lock_holder() != os.getpid():
+                return  # released, or taken from us: not ours to refresh
+            os.utime(LOCK_FILE)
+        except Exception:
+            pass
+
+
+def start_heartbeat() -> None:
+    """Keep our lock looking fresh for as long as this process is alive."""
+    threading.Thread(target=_heartbeat, daemon=True).start()
+
+
 def release_lock() -> None:
     if _lock_holder() == os.getpid():
         LOCK_FILE.unlink(missing_ok=True)
@@ -222,7 +251,10 @@ def mic_live(fields: dict) -> list[str]:
 
 
 def speak(text: str, fields: dict) -> bool:
-    """Speak one item. False means we were interrupted and should stop entirely."""
+    """Speak one item. False means we were interrupted and should stop entirely.
+
+    A skip (SKIP_SIGNAL) ends this item early but is not an interruption.
+    """
     rate = fields.get("rate") or "210"
     voice = fields.get("voice") or ""
     timbre = fields.get("timbre") or ""
@@ -249,6 +281,9 @@ def speak(text: str, fields: dict) -> bool:
             return False
 
         if code == 0:
+            return True
+        if code == -SKIP_SIGNAL:
+            log("say skipped (SIGUSR1) - moving to the next item")
             return True
         if code < 0:
             # Killed by a signal: `killall say` means "stop talking", not
@@ -348,6 +383,7 @@ def main() -> int:
     if not acquire_lock():
         # Another drainer owns the mouth; it will pick up whatever we queued.
         return 0
+    start_heartbeat()
     try:
         drain()
     finally:
