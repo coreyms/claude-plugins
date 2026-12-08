@@ -7,6 +7,73 @@ carries on. No wrapper process, no `--resume`, no lost context.
 Built for the case where you leave a long task running overnight and the limit
 lands at 2am while you're asleep.
 
+## limit-guard and Claude Code's built-in auto-continue
+
+Since 2.1.234, Claude Code has its own answer to part of this problem: the
+"Continue automatically at usage limit" setting in `/config`
+(`autoContinueAtUsageLimit` in `settings.json`), on by default. If you only
+want "carry on after the limit resets", the built-in does that and you do not
+need this plugin.
+
+**What the built-in does**, per the
+[Claude Code docs](https://code.claude.com/docs/en/interactive-mode#wait-for-a-usage-limit-to-reset).
+It reacts once a usage limit has stopped Claude mid-task. The session shows
+`Usage limit reached` and `Continuing automatically at 3:45pm`, waits, and at
+the reset prompts Claude to pick the task up where it stopped, in the same live
+session. A few limits on it:
+
+- It does not start a wait when the reset is more than 24 hours away, which
+  rules out most weekly limits.
+- After three automatic continues it stops until you send a prompt.
+- It stops with a notice if your login changes during the wait (2.1.326).
+- It does not keep the machine awake. If the computer sleeps for more than
+  about 30 minutes and the limit resets in that time, it waits for you to press
+  Enter.
+
+**What limit-guard adds.**
+
+- **It parks before the limit, not at it.** At the end of a turn, once the
+  5-hour window is at `pauseAtPercent` (95), it waits and wakes the session 90
+  seconds after the reset. The turn finishes cleanly instead of being cut off
+  mid-step. It only checks at the end of a turn, so a long turn can still run
+  into the limit; see [the gap](#the-gap-limits-hit-mid-turn).
+- **It keeps the machine awake**, while parked and for the resumed run
+  afterwards. See [Sleep](#sleep). This covers limit-guard's own park, not the
+  built-in's wait.
+- **It will not wait on the weekly limit.** Above `weeklyAbortPercent` it
+  refuses to park and tells you.
+- **A meter.** The status line shows 5-hour and 7-day usage and the countdown
+  to the reset.
+- **Controls.** `/limit-guard:status`, `test`, `cancel`, `on` and `off`.
+- **A notice when the limit is hit mid-turn**, and an optional headless run.
+
+**Running both.** Leave the built-in on. They cover different cases: limit-guard
+handles the clean stop at the end of a turn, and the built-in handles the
+mid-turn hit, which limit-guard cannot recover in the live session. What follows
+comes from the author's own session logs (2.1.284 to 2.1.325), not from Claude
+Code's documentation:
+
+| Situation | What happened |
+|---|---|
+| limit-guard parks and the session stays idle | Only limit-guard wakes it. No request was refused, so the built-in has nothing to continue. Four parks, no built-in continue. |
+| limit-guard parks, then the session takes another turn anyway (a background agent reports back, or you type) and that turn hits the limit | Both fire: the built-in at the reset, limit-guard 90 seconds later. Seen twice. The second wake was a redundant nudge: once a two-second turn that said the work was already resumed, once folded into the turn already running. No work was repeated either time, but two cases are not a guarantee. |
+| No park, limit hit mid-turn | The built-in continues the session. limit-guard's notice is not reliable here: it fired alongside the built-in's wait on 2.1.312 and did not in one case on 2.1.322. |
+
+Two cautions:
+
+- **Do not set `headlessResume: true` while the built-in is on.** It would start
+  a `claude -p --resume` run on the same session the built-in is already
+  continuing in your terminal. The docs say two runs on one session write to
+  one transcript and messages from one can go missing. This is read from the
+  code and the docs, not tested.
+- **Unconfirmed:** whether a limit-guard wake counts toward the built-in's cap
+  of three continues, or resets it. The docs do not cover hooks waking a
+  session during a wait.
+
+Turn the built-in off only if you want limit-guard to be the one thing that
+restarts work. A limit hit mid-turn will then stop the session until you come
+back.
+
 ## How it works
 
 Three facts about Claude Code make this possible without an external supervisor:
@@ -98,7 +165,7 @@ before any hook has had a chance to run.
 |---|---|
 | `/limit-guard:status` | usage windows, whether a sleeper is parked, whether the guard would actually fire |
 | `/limit-guard:test [sec]` | fake a spent window so the next turn parks and rewakes |
-| `/limit-guard:cancel` | release a parked sleeper without waking the session |
+| `/limit-guard:cancel` | release a parked sleeper without waking the session, and stop a pending headless resume |
 | `/limit-guard:off` / `:on` | toggle the guard |
 | `/limit-guard:install` | wire up the status line (run once) |
 
@@ -238,17 +305,31 @@ hook could read it). Capture resumes on its own, or on `cancel` / `off`.
 
 ## The gap: limits hit mid-turn
 
-If the window empties in the middle of a turn there is no `Stop` event to hook —
-the turn dies. `StopFailure` (matcher `rate_limit`) does fire, but Claude Code
-documents it as fire-and-forget: *"Output and exit code are ignored."* It cannot
-block, cannot rewake, cannot revive the turn.
+If the window empties in the middle of a turn there is no `Stop` event to hook,
+so limit-guard cannot park. `StopFailure` (matcher `rate_limit`) can fire, but
+Claude Code documents it as fire-and-forget: *"Output and exit code are
+ignored."* A hook there cannot block, cannot rewake, cannot revive the turn.
 
-So `stop-failure.sh` records the event, notifies you, and stops there. Setting
-`headlessResume: true` makes it additionally sleep past the reset and run
-`claude -p --resume <session_id>` — but that is a headless run, not your live
-terminal, and it starts billed work with nobody watching. Off by default.
+That no longer means the session is lost. Since 2.1.234 Claude Code's own
+"Continue automatically at usage limit" setting waits and continues the live
+session, and this is the case it exists for. See
+[the section above](#limit-guard-and-claude-codes-built-in-auto-continue).
 
-Keeping `pauseAtPercent` at 95 or below is what keeps you out of this path.
+`stop-failure.sh` records the event and notifies you, once per limit hit rather
+than once per event: one hit can fire `StopFailure` many times when background
+agents fail in turn.
+
+Setting `headlessResume: true` makes it additionally sleep past the reset and
+run `claude -p --resume <session_id>`. That is a headless run, not your live
+terminal, and it starts billed work with nobody watching. Off by default, and
+only worth turning on if the built-in is off. At most one headless run is armed
+per session, `limitguard status` shows it while it waits, and `cancel` and `off`
+stop it.
+
+Keeping `pauseAtPercent` at 95 or below makes this path less likely. It does not
+close it: a turn that starts under the threshold can still run through the
+limit, and a parked session still takes turns when a background agent reports
+back.
 
 ## Sleep
 

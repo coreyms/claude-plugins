@@ -3,7 +3,8 @@
 #
 #   limitguard status      what the meter sees, and whether a sleeper is parked
 #   limitguard test [sec]   fake a nearly-spent window so the next turn parks
-#   limitguard cancel       release a parked sleeper (and the sleep keeper)
+#   limitguard cancel       release a parked sleeper, the sleep keeper, and any
+#                           headless resume waiting to run
 #   limitguard on|off       toggle the guard
 #   limitguard install      point settings.json at the statusline, seed config
 #   limitguard uninstall    undo `install`
@@ -107,6 +108,15 @@ cmd_status() {
     printf 'awake     not holding\n'
   fi
 
+  local hm hp
+  for hm in "$LG_HOME"/headless-*.pid; do
+    [ -f "$hm" ] || continue
+    hp=$(cat "$hm" 2>/dev/null)
+    case "$hp" in ''|*[!0-9]*) continue ;; esac
+    kill -0 "$hp" 2>/dev/null \
+      && printf 'HEADLESS  pid %s will run `claude -p --resume` after the reset (cancel stops it)\n' "$hp"
+  done
+
   if [ -f "$LG_FAILURE" ]; then
     printf '\nlast mid-turn limit hit: %s\n' "$(lg_fmt_time "$(jq -r '.at' "$LG_FAILURE")")"
   fi
@@ -149,6 +159,27 @@ cmd_cancel() {
     printf 'Cancel requested; the sleeper exits within 30s without waking Claude.\n'
     did=1
   fi
+  # Headless resumes armed by stop-failure.sh (headlessResume: true). Each
+  # marker holds the pid of a detached shell that is either sleeping or already
+  # running `claude -p`. Collect its children first, then kill the shell before
+  # them: killing only the `sleep` would let the shell carry on and start the
+  # run this is meant to stop.
+  local m hpid kids
+  for m in "$LG_HOME"/headless-*.pid; do
+    [ -f "$m" ] || continue
+    hpid=$(cat "$m" 2>/dev/null)
+    case "$hpid" in ''|*[!0-9]*) rm -f "$m" 2>/dev/null; continue ;; esac
+    if kill -0 "$hpid" 2>/dev/null; then
+      kids=$(pgrep -P "$hpid" 2>/dev/null || true)
+      kill "$hpid" 2>/dev/null || true
+      # shellcheck disable=SC2086
+      [ -n "$kids" ] && kill $kids 2>/dev/null || true
+      lg_log "cancelled headless resume (pid $hpid)"
+      printf 'Stopped a headless resume (pid %s).\n' "$hpid"
+      did=1
+    fi
+    rm -f "$m" 2>/dev/null
+  done
   [ -n "$did" ] || printf 'Nothing parked.\n'
 }
 
