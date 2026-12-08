@@ -251,8 +251,10 @@ nothing to park on; the line still meters the week and counts down to its
 reset.
 
 Per-model weekly usage (the "Current week (Fable)" row in `/usage`) is **not**
-shown, because Claude Code does not put it in the status line payload — as of
-2.1.330 that carries `five_hour`, `seven_day` and nothing model-scoped.
+shown, because Claude Code does not put it in the status line payload. As of
+2.1.339 that carries `five_hour`, `seven_day` and nothing model-scoped, checked
+by recording the payload in a Haiku session and a Fable session. `seven_day` is
+the all-models week.
 
 ## Verify it actually rewakes
 
